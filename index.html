@@ -143,7 +143,7 @@
   <div id="feed"></div><div id="modebox" class="hidden"></div><div id="banner"></div>
   <div id="style"><div id="styleRank">D</div><div id="styleBar"><div id="styleFill"></div></div><div id="stylePops"></div></div>
   <div id="equip"></div>
-  <div id="perf"><span id="fps">--</span> FPS · <span id="ms">--</span> ms <span style="opacity:.55">· v32</span></div>
+  <div id="perf"><span id="fps">--</span> FPS · <span id="ms">--</span> ms <span style="opacity:.55">· v33</span></div>
   <div id="movestate"></div>
   <div id="speedo">0 <small>m/s</small></div>
   <div id="hpbox"><div id="hpbar"><div id="hpfill"></div></div><span id="hpnum">100</span></div>
@@ -210,10 +210,10 @@
     </div>
     <div class="tab hidden" data-tab="skin">
       <div class="field"><label>Skin del jugador</label><div class="seg" id="skinSeg" style="flex-wrap:wrap"></div></div>
-      <div class="btnrow" style="margin-top:12px"><button id="loadVrm" class="big alt" style="font-size:14px;padding:9px 16px">Añadir modelos .vrm…</button><input type="file" id="vrmFile" accept=".vrm,.glb" multiple class="hidden"></div>
+      <div class="btnrow" style="margin-top:12px"><button id="loadVrm" class="big alt" style="font-size:14px;padding:9px 16px">Añadir modelos .vrm…</button><input type="file" id="vrmFile" accept=".vrm,.glb" multiple class="hidden"><button id="loadBots" class="big alt" style="font-size:14px;padding:9px 16px">Añadir modelos para los bots…</button><input type="file" id="vrmBots" accept=".vrm,.glb" multiple class="hidden"></div>
       <div id="skinInfo"></div>
       <div id="appSel" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:16px"></div>
-      <p class="note">El modelo se queda guardado solo en este navegador. Respeta la licencia de cada modelo: algunos autores no permiten usarlos en contenido violento. Los bots usan la skin predeterminada con colores distintos.</p>
+      <p class="note">El modelo se queda guardado solo en este navegador. Respeta la licencia de cada modelo: algunos autores no permiten usarlos en contenido violento. Puedes elegir varios archivos a la vez. Los bots usan los modelos de esta lista (menos el tuyo) sin repetirse mientras alcancen.</p>
     </div>
     <div class="tab hidden" data-tab="guia">
     <div class="controls" id="ctrlList"></div>
@@ -237,7 +237,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { VRMLoaderPlugin, VRMUtils, VRMSpringBoneCollider, VRMSpringBoneColliderShapeCapsule } from '@pixiv/three-vrm';
 
 const $ = id => document.getElementById(id);
 const loadEl = $('load');
@@ -830,6 +830,46 @@ function bakeWorld() {
   return g;
 }
 const worldBasic = new THREE.MeshBasicMaterial({ vertexColors: true });
+// ======================= Sombras del escenario =======================
+// El mapa no se mueve: la sombra del sol se dibuja UNA vez al cargar el mapa y luego solo se consulta. No cuesta nada por fotograma en el procesador.
+const SHD = { rt: null, cam: null, u: { uShd: { value: null }, uShdM: { value: new THREE.Matrix4() }, uShdK: { value: 0 }, uShdC: { value: new THREE.Color(0.62, 0.67, 0.80) }, uSunD: { value: SUN_DIR.clone() }, uShdT: { value: 1 / 3072 } } };
+function shadowed(mat, flat) {
+  mat.onBeforeCompile = s => {
+    Object.assign(s.uniforms, SHD.u);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uShdM; uniform vec3 uSunD; varying vec3 vShd; varying float vSun;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 shW = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        shW = instanceMatrix * shW;
+      #endif
+      shW = modelMatrix * shW; ${flat ? 'vSun = dot(normal, uSunD); shW.xyz += normal * (0.05 + 0.13 * (1.0 - clamp(vSun, 0.0, 1.0)));' : 'vSun = 1.0; shW.xyz += uSunD * 0.6;'}
+      vShd = (uShdM * shW).xyz;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform highp sampler2DShadow uShd; uniform float uShdK, uShdT; uniform vec3 uShdC; varying vec3 vShd; varying float vSun;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      if (uShdK > 0.0 && vSun > 0.02 && vShd.x > 0.0 && vShd.x < 1.0 && vShd.y > 0.0 && vShd.y < 1.0) {
+        float z = vShd.z - 0.0002 - 0.00016 / max(vSun, 0.2), o = uShdT * 1.3;
+        float l = (texture(uShd, vec3(vShd.xy + vec2(-o, -o * 0.4), z)) + texture(uShd, vec3(vShd.xy + vec2(o * 0.4, -o), z)) + texture(uShd, vec3(vShd.xy + vec2(o, o * 0.4), z)) + texture(uShd, vec3(vShd.xy + vec2(-o * 0.4, o), z))) * 0.25;
+        diffuseColor.rgb *= mix(vec3(1.0), uShdC, (1.0 - l) * uShdK);
+      }`);
+  };
+  mat.customProgramCacheKey = () => 'shd' + (flat ? 1 : 0); mat.needsUpdate = true;
+}
+shadowed(worldBasic, true); shadowed(NAT.mat, false);
+function renderShadow() { // una sola vez por mapa
+  if (!arenaMesh) return; const N = 3072;
+  if (!SHD.rt) { const d = new THREE.DepthTexture(N, N, THREE.UnsignedIntType); d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; SHD.rt = new THREE.WebGLRenderTarget(N, N, { depthTexture: d, generateMipmaps: false }); SHD.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 320); }
+  const c = SHD.cam, mall = MAP === 'mall', D = SHD.u.uSunD.value; if (mall) D.set(0.16, 1, 0.1).normalize(); else D.copy(SUN_DIR);
+  c.near = mall ? 160 - 13.2 : 1; // en el centro comercial la luz entra desde arriba y el techo no cuenta: solo dan sombra galerías, escaleras y muebles
+  c.position.copy(D).multiplyScalar(160); c.lookAt(0, 0, 0); c.updateMatrixWorld(true);
+  let mx = 0, my = 0; const v = new V3(); for (const x of [BOUNDS.x0 - 4, BOUNDS.x1 + 4]) for (const z of [-52, 52]) for (const y of [0, 9]) { v.set(x, y, z).applyMatrix4(c.matrixWorldInverse); mx = Math.max(mx, Math.abs(v.x)); my = Math.max(my, Math.abs(v.y)); }
+  c.left = -mx; c.right = mx; c.top = my; c.bottom = -my; c.updateProjectionMatrix();
+  const vis = scene.children.map(o => [o, o.visible]), ok = new Set([arenaMesh, NAT.main, NAT.small]); for (const [o] of vis) o.visible = ok.has(o); NAT.small.visible = false;
+  const bg = scene.background, k = SHD.u.uShdK.value, fg = scene.fog, sm = SHD.dm || (SHD.dm = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false })); SHD.u.uShd.value = null; scene.background = null; scene.fog = null; scene.overrideMaterial = sm;
+  try { const old = renderer.getRenderTarget(); renderer.setRenderTarget(SHD.rt); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(old); } finally { scene.overrideMaterial = null; scene.background = bg; scene.fog = fg; for (const [o, b] of vis) o.visible = b; }
+  SHD.u.uShd.value = SHD.rt.depthTexture;
+  SHD.u.uShdM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
+}
+
 const worldLit = toon({ vertexColors: true });
 let arenaMesh = null, glowMesh = null;
 // Puertas y ventanas tapadas por una escalera (en cualquier mapa) se cierran con muro: así ninguna entrada queda bloqueada a medias
@@ -867,6 +907,7 @@ function finishWorld() {
   }
   if (MAP !== 'mall') greenery(); natCullTrees(); const g = bakeWorld(); natFlush(); buildPanels(); buildSkylights();
   arenaMesh = new THREE.Mesh(g, worldBasic); arenaMesh.receiveShadow = true; arenaMesh.castShadow = true; scene.add(arenaMesh);
+  try { renderShadow(); } catch (e) { console.warn('sombra', e); }
   if (glowGeos.length) { glowMesh = new THREE.Mesh(mergeGeometries(glowGeos), new THREE.MeshBasicMaterial({ vertexColors: true })); scene.add(glowMesh); }
   applyLighting();
 }
@@ -960,6 +1001,7 @@ const TOD = () => S.night ? 'night' : S.tod === 'dusk' ? 'dusk' : 'day';
 const HEMI = scene.children.find(o => o.isHemisphereLight);
 function applyLighting() {
   if (!WORLD) return;
+  SHD.u.uShdK.value = S.gfx === 'competitivo' || !SHD.u.uShd.value ? 0 : TOD() === 'night' ? 0.55 : MAP === 'mall' ? 0.42 : 0.85;
   const tod = TOD(), night = tod === 'night', dusk = tod === 'dusk', lit = false;
   const src = night ? WORLD.night : dusk ? WORLD.dusk : WORLD.day;
   WORLD.geo.attributes.color.array.set(src); WORLD.geo.attributes.color.needsUpdate = true;
@@ -978,7 +1020,7 @@ const blobTex = (() => { const c = document.createElement('canvas'); c.width = c
 const blobGeo = new THREE.PlaneGeometry(1.3, 1.3); blobGeo.rotateX(-Math.PI / 2);
 const blobMat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 function updateBlob(e) {
-  if (e.blob) e.blob.visible = false; return; // sin sombras de personajes
+  if (S.gfx === 'competitivo') { if (e.blob) e.blob.visible = false; return; }
   if (!e.blob) { e.blob = new THREE.Mesh(blobGeo, blobMat); scene.add(e.blob); }
   const m = e.m, gy = topAt(m.pos.x, m.pos.z, m.pos.y + 0.3), h = m.pos.y - gy;
   e.blob.visible = e.alive && e.vis !== false && e.ch.root.visible && gy > -50 && h < 8;
@@ -1523,22 +1565,25 @@ function mergeSkinnedByMaterial(root) {
 }
 const triCount = root => { let n = 0; root.traverse(o => { if (o.isMesh && o.geometry) n += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }); return Math.round(n); };
 // Optimización automática de modelos subidos: reduce texturas gigantes (la causa más común de lag y de memoria de video), elimina vértices/huesos sin uso y une mallas
+const texSlots = m => { const a = []; if (m.uniforms) { for (const k in m.uniforms) { const v = m.uniforms[k] && m.uniforms[k].value; if (v && v.isTexture) a.push([m.uniforms, k, v]); } } else for (const k in m) if (m[k] && m[k].isTexture) a.push([m, k, m[k]]); return a; };
+const setSlot = (o, k, t) => { if (o[k] && !o[k].isTexture && 'value' in o[k]) o[k].value = t; else o[k] = t; };
 function shrinkTextures(root, cap) {
-  const done = new Map(); let px0 = 0, px1 = 0, nTex = 0;
-  root.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) for (const k in m) { const t = m[k]; if (!t || !t.isTexture || !t.image || !t.image.width) continue;
-    const w = t.image.width, h = t.image.height; if (done.has(t)) continue; done.set(t, 1); nTex++; px0 += w * h;
-    if (Math.max(w, h) > cap) { const f = cap / Math.max(w, h), w2 = Math.max(4, Math.round(w * f)), h2 = Math.max(4, Math.round(h * f)); try { const c = document.createElement('canvas'); c.width = w2; c.height = h2; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(t.image, 0, 0, w2, h2); if (t.image.close) try { t.image.close(); } catch (e) {} t.image = c; t.needsUpdate = true; px1 += w2 * h2; continue; } catch (e) { console.warn('tex', e); } }
+  const done = new Set(), src = new Map(); let px0 = 0, px1 = 0, nTex = 0;
+  root.traverse(o => { if (!o.isMesh) return; for (const m of [].concat(o.material)) for (const [, , t] of texSlots(m)) {
+    if (done.has(t)) continue; done.add(t); if (!t.image || !t.image.width) continue; if (src.has(t.source)) { t.needsUpdate = true; continue; } src.set(t.source, 1);
+    const im = t.image, w = im.width, h = im.height; nTex++; px0 += w * h;
+    if (Math.max(w, h) > cap) { const f = cap / Math.max(w, h), w2 = Math.max(4, Math.round(w * f)), h2 = Math.max(4, Math.round(h * f)); try { const c = document.createElement('canvas'); c.width = w2; c.height = h2; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, w2, h2); t.image = c; t.needsUpdate = true; if (im.close) try { im.close(); } catch (e) {} px1 += w2 * h2; continue; } catch (e) { console.warn('tex', e); } }
     px1 += w * h; } });
   return { nTex, px0, px1 };
 }
-async function parseVRM(buffer) {
+async function parseVRM(buffer, cap = 1024) {
   const g = await gltfLoader.parseAsync(buffer, '');
   const vrm = g.userData.vrm; if (!vrm) throw new Error('El archivo no es un modelo VRM válido');
   const tris0 = triCount(g.scene);
   try { VRMUtils.removeUnnecessaryVertices(g.scene); } catch (e) {}
   try { VRMUtils.removeUnnecessaryJoints(g.scene); } catch (e) {}
   try { mergeSkinnedByMaterial(g.scene); } catch (e) { console.warn('merge', e); }
-  const tx = shrinkTextures(g.scene, S.gfx === 'competitivo' ? 512 : 1024);
+  const tx = cap ? shrinkTextures(g.scene, S.gfx === 'competitivo' ? 512 : cap) : { nTex: 0, px0: 0, px1: 0 };
   vrm.userData = vrm.userData || {}; vrm.userData.opt = { tris0, tris1: triCount(g.scene), px0: tx.px0, px1: tx.px1, nTex: tx.nTex, bytes: buffer.byteLength };
   VRMUtils.rotateVRM0(vrm);
   return vrm;
@@ -1546,14 +1591,13 @@ async function parseVRM(buffer) {
 function meshesOf(root) { const a = []; root.traverse(o => { if (o.isMesh) a.push(o); }); return a; }
 // Reutiliza las texturas de la primera copia para no gastar memoria de video por cada bot
 function shareTextures(template, vrm) {
-  const A = meshesOf(template.scene), B = meshesOf(vrm.scene);
+  const A = meshesOf(template.scene), B = meshesOf(vrm.scene), old = new Set();
   for (let i = 0; i < Math.min(A.length, B.length); i++) {
     const ma = [].concat(A[i].material), mb = [].concat(B[i].material);
-    for (let j = 0; j < Math.min(ma.length, mb.length); j++) for (const key in mb[j]) {
-      const tb = mb[j][key], ta = ma[j][key];
-      if (tb && tb.isTexture && ta && ta.isTexture && tb !== ta) { if (tb.image && tb.image.close) try { tb.image.close(); } catch (e) {} mb[j][key] = ta; }
-    }
+    for (let j = 0; j < Math.min(ma.length, mb.length); j++) { const ta = new Map(texSlots(ma[j]).map(s => [s[1], s[2]])); for (const [o, k, tb] of texSlots(mb[j])) { const t = ta.get(k); if (t && t !== tb) { setSlot(o, k, t); old.add(tb); } } }
   }
+  const imgs = new Set(); for (const t of old) { if (t.image && t.image.close) imgs.add(t.image); t.dispose(); }
+  for (const im of imgs) try { im.close(); } catch (e) {}
 }
 // Los archivos binarios van comprimidos (gzip) y en base64 dentro de JSON
 async function unpackB64(b64) {
@@ -1572,11 +1616,12 @@ async function loadAnimAssets(onProgress) {
   if (!out.idle) throw new Error('No se pudieron cargar las animaciones');
   ANIM_ASSETS = out; return out;
 }
-async function registerModel(id, buffer) {
-  const template = await parseVRM(buffer);
+async function registerModel(id, buffer, cap = 1024) {
+  const template = await parseVRM(buffer, cap);
   const lib = await buildAnimLib(template, ANIM_ASSETS);
   const box = new THREE.Box3().setFromObject(template.scene); const h = Math.max(0.5, box.max.y - box.min.y);
-  MODELS[id] = { id, buffer, lib, template, scale: MODEL_HEIGHT / h, used: false, v0: template.meta && template.meta.metaVersion === '0' };
+  MODELS[id] = { id, buffer, lib, template, scale: MODEL_HEIGHT / h, used: false, cap, v0: template.meta && template.meta.metaVersion === '0' };
+  try { MODELS[id].fit = fitBody(template); } catch (e) { console.warn('fit', e); }
   return MODELS[id];
 }
 const BOT_TINTS = [
@@ -1597,7 +1642,7 @@ function tintVRM(vrm, tint) {
   });
 }
 
-const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _qY = new THREE.Quaternion(), _qP = new THREE.Quaternion(), _e1 = new THREE.Euler();
+const _qC = new THREE.Quaternion(), _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _qY = new THREE.Quaternion(), _qP = new THREE.Quaternion(), _e1 = new THREE.Euler();
 const _vA = new V3(), _vB = new V3(), _vC = new V3(), _vD2 = new V3(), _m4 = new THREE.Matrix4();
 const BLADE_AX = [0, 0, 1, 0, 1, 0]; // eje de la hoja y eje 'arriba' en el espacio de la mano
 // Modelos de las armas (empuñadura en el origen, cañón hacia +Z)
@@ -1840,6 +1885,42 @@ function vrmFarColors(vrm) { // colores reales del personaje (cabello, piel, rop
 // hacia dónde apunta el arma en reposo: cruzada al pecho con el cañón abajo (rifles) o baja y al frente (pistolas)
 const _lowD = new V3(), _lowF = new V3(), _lowR = new V3();
 function lowAim(out, yaw, cls, k, aim) { _lowF.set(Math.sin(yaw), 0, Math.cos(yaw)); _lowR.set(-Math.cos(yaw), 0, Math.sin(yaw)); if (cls === 'pistol') _lowD.copy(_lowF).multiplyScalar(0.72).addScaledVector(_lowR, -0.1).addScaledVector(UP, -0.68); else _lowD.copy(_lowF).multiplyScalar(0.62).addScaledVector(_lowR, -0.52).addScaledVector(UP, -0.58); return out.copy(aim).multiplyScalar(1 - k).addScaledVector(_lowD.normalize(), k).normalize(); }
+// ======================= Cuerpo medido: física de cabello y poses =======================
+// Mide el torso del modelo (en reposo) para que el cabello choque con el cuerpo real y la mano del lobby se apoye en la cintura.
+function fitBody(vrm) {
+  const H = vrm.humanoid, sc = vrm.scene; sc.updateMatrixWorld(true);
+  const raw = n => H.getRawBoneNode(n), P = n => { const b = raw(n); return b ? sc.worldToLocal(b.getWorldPosition(new V3())) : null; };
+  const hips = P('hips'), out = { lv: {} }; if (!hips) return null;
+  const ban = new Set(); for (const n of ['leftShoulder', 'rightShoulder', 'leftUpperArm', 'rightUpperArm', 'neck', 'head']) { const b = raw(n); if (b) b.traverse(o => ban.add(o)); }
+  const leg = new Set(); for (const n of ['leftUpperLeg', 'rightUpperLeg']) { const b = raw(n); if (b) b.traverse(o => leg.add(o)); }
+  const pts = [], v = new V3();
+  sc.traverse(o => {
+    if (!o.isSkinnedMesh || Array.isArray(o.material) && !o.material.length) return; const nm = [].concat(o.material).map(m => m.name || '').join(' ');
+    if (/hair|face|eye|mouth|brow|lash|accessor|skirt/i.test(nm)) return;
+    const p = o.geometry.attributes.position, si = o.geometry.attributes.skinIndex, sw = o.geometry.attributes.skinWeight, ix = o.geometry.index, seen = new Uint8Array(p.count), n = ix ? ix.count : p.count;
+    for (let k = 0; k < n; k += 2) { const i = ix ? ix.getX(k) : k; if (seen[i]) continue; seen[i] = 1; let bi = 0, bw = -1; for (let c = 0; c < 4; c++) { const w = sw.getComponent(i, c); if (w > bw) { bw = w; bi = si.getComponent(i, c); } } const b = o.skeleton.bones[bi]; if (!b || ban.has(b)) continue; v.fromBufferAttribute(p, i); o.localToWorld(v); sc.worldToLocal(v); pts.push([v.x - hips.x, v.y - hips.y, v.z - hips.z, leg.has(b)]); }
+  });
+  const q = (a, f) => a[Math.min(a.length - 1, Math.max(0, Math.floor(a.length * f)))];
+  for (const n of ['hips', 'spine', 'chest', 'upperChest']) {
+    const b = P(n); if (!b) continue; const y = b.y - hips.y + (n === 'hips' ? 0.01 : 0.03), L = pts.filter(r => Math.abs(r[1] - y) < 0.035 && (n === 'hips' || !r[3])); if (L.length < 12) continue;
+    const xs = L.map(r => Math.abs(r[0])).sort((a, c) => a - c), zs = L.map(r => r[2]).sort((a, c) => a - c), z0 = q(zs, 0.03), z1 = q(zs, 0.97);
+    out.lv[n] = { y, hw: clamp(q(xs, 0.96), 0.06, 0.24), z: (z0 + z1) / 2, r: clamp((z1 - z0) / 2, 0.05, 0.16) };
+  }
+  const rel = n => { const a = P(n); return a && a.sub(hips); };
+  out.sh = ['leftUpperArm', 'rightUpperArm'].map(rel); out.el = ['leftLowerArm', 'rightLowerArm'].map(rel); out.neck = rel('neck'); out.head = rel('head'); out.hips = hips;
+  return out;
+}
+function fitHair(vrm, model) { // el cabello choca con cápsulas ajustadas a la espalda, pecho, hombros, cuello y brazos (antes: esferas pequeñas que dejaban pasar mechones)
+  const M = vrm.springBoneManager, F = model.fit; if (!M || !F) return; const H = vrm.humanoid, sc = vrm.scene, raw = n => H.getRawBoneNode(n), head = raw('head'); if (!head) return; sc.updateMatrixWorld(true);
+  const cols = [], cap = (bn, a, b, r) => { const bone = raw(bn); if (!bone) return; const L = p => bone.worldToLocal(sc.localToWorld(p.clone().add(F.hips))), c = new VRMSpringBoneCollider(new VRMSpringBoneColliderShapeCapsule({ offset: L(a), tail: L(b), radius: r * model.scale })); bone.add(c); cols.push(c); };
+  for (const n in F.lv) { const l = F.lv[n], x = Math.max(0.005, l.hw - l.r); cap(n, new V3(-x, l.y, l.z), new V3(x, l.y, l.z), l.r); }
+  const top = raw('upperChest') ? 'upperChest' : 'chest';
+  if (F.sh[0] && F.sh[1]) cap(top, F.sh[0].clone().multiply(new V3(0.85, 1, 1)), F.sh[1].clone().multiply(new V3(0.85, 1, 1)), 0.052);
+  if (F.neck && F.head) cap('neck', F.neck, F.head, 0.042);
+  ['left', 'right'].forEach((s, i) => { if (F.sh[i] && F.el[i]) cap(s + 'UpperArm', F.sh[i], F.el[i], 0.045); });
+  const inHead = o => { for (let p = o; p; p = p.parent) if (p === head) return true; return false; }, body = { colliders: cols };
+  for (const j of M.joints) { if (!inHead(j.bone)) continue; const keep = j.colliderGroups.filter(g => g.colliders.length && g.colliders.every(c => inHead(c))); j.colliderGroups = [...keep, body]; j.settings.hitRadius = Math.max(j.settings.hitRadius || 0, 0.02); }
+}
 class CharacterVRM {
   constructor(model, vrm, tint) {
     this.model = model; this.vrm = vrm; this.pal = { hair: tint ? tint.hair : '#28355f', jacket: tint ? tint.top : '#1e1f2b', accent: '#ff7a2f', scarf: '#ffffff' };
@@ -1847,6 +1928,7 @@ class CharacterVRM {
     this.lean = new THREE.Group(); this.lean.rotation.order = 'YXZ'; this.lean.position.y = 0.95; this.root.add(this.lean);
     this.holder = new THREE.Group(); this.holder.position.y = -0.95; this.holder.scale.setScalar(model.scale); this.lean.add(this.holder);
     this.holder.add(vrm.scene);
+    try { fitHair(vrm, model); } catch (e) { console.warn('hair', e); }
     this.outlineMats = [];
     vrm.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; for (const m of [].concat(o.material)) if (m.isOutline) { this.outlineMats.push(m); allOutlineMats.add(m); m.visible = GFX.outlines; } } });
     this.faceDet = []; vrm.scene.traverse(o => { if (o.isMesh && !Array.isArray(o.material) && !o.material.isOutline && /Eye|Brow|Mouth|Lash/i.test(o.material.name || '')) this.faceDet.push(o); });
@@ -1897,11 +1979,11 @@ class CharacterVRM {
     this.root.removeFromParent(); this.gun.removeFromParent(); this.gun2.removeFromParent();
     if (MODELS[this.model.id] === this.model && this.key) (CHAR_POOL[this.key] || (CHAR_POOL[this.key] = [])).push(this); else this.destroy();
   }
-  reuse() { this.root.visible = true; scene.add(this.gun); scene.add(this.gun2); this.resetPhysics(); }
+  reuse() { this.root.visible = true; this.lean.visible = true; this.holder.visible = true; this.px.g.visible = false; this.far = false; scene.add(this.gun); scene.add(this.gun2); this.resetPhysics(); }
   destroy() {
     this.outlineMats.forEach(m => allOutlineMats.delete(m));
     this.root.removeFromParent(); this.gun.removeFromParent(); this.gun2.removeFromParent(); this.mixer.stopAllAction();
-    this.vrm.scene.traverse(o => { if (o.isMesh) { o.geometry.dispose(); for (const m of [].concat(o.material)) m.dispose(); } });
+    this.vrm.scene.traverse(o => { if (o.isMesh) { if (o.skeleton) o.skeleton.dispose(); o.geometry.dispose(); for (const m of [].concat(o.material)) m.dispose(); } });
   }
   setDetail(l) { // 0 completo · 1 sin parpadeo · 2 sin detalles de cara · 3 además sin contorno
     if (l === this.detail) return; this.detail = l;
@@ -2012,10 +2094,13 @@ class CharacterVRM {
     if (aimW > 0 && st.alive) {
       _qY.setFromAxisAngle(UP, st.yaw).multiply(this.vrm.scene.quaternion);
       _qP.setFromAxisAngle(_vA.set(1, 0, 0), this.pitchSign * clamp(st.pitch, -1.2, 1.2) * 0.85);
-      _q3.copy(_qY).multiply(_qP); // orientación deseada del pecho en el mundo
-      this.aimBone(this.b.chest, _q3, aimW * 0.45, 0.9);
-      if (this.b.upper !== this.b.chest) this.aimBone(this.b.upper, _q3, aimW, 1.3);
-      if (this.b.head) this.aimBone(this.b.head, _q3, aimW * 0.6, 0.9);
+      const two = gunIn && !st.dual && !st.special, tw = two ? (st.wclass === 'pistol' ? -0.12 : -0.5 + 0.12 * this.lowK) : 0;
+      _qC.setFromAxisAngle(UP, st.yaw + tw).multiply(this.vrm.scene.quaternion).multiply(_qP); // pecho de perfil: el hombro izquierdo queda adelante y el brazo no cruza el cuerpo
+      _q3.copy(_qY).multiply(_qP); // orientación deseada de la cabeza en el mundo
+      const cW = two ? Math.max(aimW, 0.8 * this.lowK) : aimW;
+      this.aimBone(this.b.chest, _qC, cW * 0.45, 0.9);
+      if (this.b.upper !== this.b.chest) this.aimBone(this.b.upper, _qC, cW, 1.3);
+      if (this.b.head) this.aimBone(this.b.head, _q3, two ? Math.max(aimW * 0.85, 0.7 * this.lowK) : aimW * 0.6, 0.9);
     }
     if (st.dual && st.mode !== 'climbw' && st.mode !== 'hang') { // armas dobles: el brazo izquierdo copia (en espejo) al derecho
       for (const [r, l] of this.armsN) if (r && l) { l.quaternion.set(r.quaternion.x, -r.quaternion.y, -r.quaternion.z, r.quaternion.w); }
@@ -2037,7 +2122,7 @@ class CharacterVRM {
         this.armIK(this.armsN[0][0], this.armsN[1][0], this.armsN[2][0], T, _ikP.copy(rgt).multiplyScalar(0.9).addScaledVector(up0, -0.6), wI);
         const sL = this.armsN[0][1], eL = this.armsN[1][1], hL = this.armsN[2][1];
         const pst = st.wclass === 'pistol', fore = pst ? 0.02 : clamp((WEAPON_MUZZLE[this.weaponId] ? WEAPON_MUZZLE[this.weaponId].z : 0.5) * 0.42, 0.16, 0.24);
-        if (sL && eL && hL) { const G = _ikG.copy(T).addScaledVector(aim, fore); G.y -= pst ? 0.045 : 0.01; if (pst) G.addScaledVector(rgt, -0.03); this.armIK(sL, eL, hL, G, _ikP.copy(rgt).multiplyScalar(-0.9).addScaledVector(up0, -0.6), wI); }
+        if (sL && eL && hL) { const G = _ikG.copy(T).addScaledVector(aim, fore); G.y += pst ? -0.045 : 0.025; G.addScaledVector(rgt, pst ? -0.03 : 0.03); this.reachShoulder(G, wI); this.armIK(sL, eL, hL, G, _ikP.copy(rgt).multiplyScalar(-0.75).addScaledVector(up0, -0.8), wI); }
         if (this.grip === undefined) this.gripInit();
         if (this.grip && this.detail < 2) { // mano derecha en la empuñadura y mano izquierda en el guardamano, con los dedos cerrados
           this.root.updateMatrixWorld(true);
@@ -2047,7 +2132,8 @@ class CharacterVRM {
       }
     }
     this.vrm.humanoid.update();
-    if (this.springOn && this.vrm.springBoneManager) { this.springAcc = (this.springAcc || 0) + dt; if (this.springAcc >= 1 / 60 - 1e-4) { this.vrm.springBoneManager.update(Math.min(this.springAcc, 0.05)); this.springAcc = 0; } } // física de pelo a 60 Hz como máximo
+    if (this.lastP === undefined) this.lastP = this.root.position.clone(); else { if (this.lastP.distanceToSquared(this.root.position) > 6) this.resetPhysics(); this.lastP.copy(this.root.position); }
+    if (this.springOn && this.vrm.springBoneManager) { this.springAcc = (this.springAcc || 0) + dt; if (this.springAcc >= (this.detail > 0 ? 1 / 30 : 1 / 60) - 1e-4) { this.vrm.springBoneManager.update(Math.min(this.springAcc, 0.05)); this.springAcc = 0; } } // física de pelo a 60 Hz como máximo
     // parpadeo
     this.blinkT -= dt; if (this.blinkT < 0) this.blinkT = rand(2, 5);
     if (this.vrm.expressionManager && this.detail < 1) { const b = this.blinkT < 0.12 ? Math.sin(this.blinkT / 0.12 * Math.PI) : 0; this.vrm.expressionManager.setValue('blink', b); this.vrm.expressionManager.update(); }
@@ -2106,6 +2192,15 @@ class CharacterVRM {
     for (const [name, arr] of Object.entries(G.f)) { const c = curl[name]; for (let i = 0; i < arr.length; i++) bend(arr[i], c[i]); }
     for (let i = 0; i < G.th.length; i++) bend(G.th[i], curl.thumb[i] || 0);
   }
+  reachShoulder(T, w) { // la clavícula izquierda avanza un poco hacia el arma, como en una persona
+    const s = this.shL === undefined ? (this.shL = this.vrm.humanoid.getNormalizedBoneNode('leftShoulder')) : this.shL, u = this.armsN[0][1]; if (!s || !u) return;
+    if (!this.shB) { this.shB = s.quaternion.clone(); this.shW = new THREE.Quaternion(9, 9, 9, 9); }
+    if (s.quaternion.equals(this.shW)) s.quaternion.copy(this.shB); else this.shB.copy(s.quaternion);
+    s.updateWorldMatrix(true, false); u.updateWorldMatrix(false, false);
+    const A = s.getWorldPosition(_ik1), a = u.getWorldPosition(_ik2).sub(A).normalize(), b = _ik3.subVectors(T, A).normalize(), an = a.angleTo(b); if (an < 1e-3) return;
+    _ikQ.setFromUnitVectors(a, b); _ikQ.slerp(_ikI, 1 - Math.min(0.3, 0.38 / an) * w);
+    s.getWorldQuaternion(_ikQ2); _ikQ2.premultiply(_ikQ); s.parent.getWorldQuaternion(_ikQ3); s.quaternion.copy(_ikQ3.invert().multiply(_ikQ2)); this.shW.copy(s.quaternion); s.updateMatrixWorld(true);
+  }
   armIK(up, lo, hd, T, pole, w) { // IK de dos huesos en el espacio del mundo sobre los nodos normalizados
     if (!up || !lo || !hd || w <= 0) return;
     up.updateWorldMatrix(true, false); lo.updateWorldMatrix(true, false); hd.updateWorldMatrix(true, false);
@@ -2145,11 +2240,11 @@ async function createVRMCharacter(modelId, tint) {
   const model = MODELS[modelId];
   let vrm;
   if (!model.used) { vrm = model.template; model.used = true; }
-  else { vrm = await parseVRM(model.buffer); shareTextures(model.template, vrm); }
+  else { vrm = await parseVRM(model.buffer, 0); shareTextures(model.template, vrm); }
   if (tint) tintVRM(vrm, tint);
   const c = new CharacterVRM(model, vrm, tint); c.key = key; return c;
 }
-function disposeModel(id) { for (const k in CHAR_POOL) if (k.startsWith(id + '|')) { CHAR_POOL[k].forEach(c => c.destroy()); delete CHAR_POOL[k]; } delete MODELS[id]; }
+function disposeModel(id) { for (const k in CHAR_POOL) if (k.startsWith(id + '|')) { CHAR_POOL[k].forEach(c => c.destroy()); delete CHAR_POOL[k]; } const md = MODELS[id]; delete MODELS[id]; if (md) meshesOf(md.template.scene).forEach(o => [].concat(o.material).forEach(m => texSlots(m).forEach(s => s[2].dispose()))); }
 
 // ======================= Movimiento =======================
 const MOVE_STYLES = {
@@ -3560,6 +3655,7 @@ const LOBBY = { g: new THREE.Group(), y: 400, yaw: 0.35, vy: 0, drag: false, t: 
   for (const [r, c, y] of [[1.29, 0xff7a2f, -0.005], [1.52, 0x2f6fd6, -0.17]]) { const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.018, 8, 96), M(c)); m.rotation.x = Math.PI / 2; m.position.y = y; G.add(m); }
   for (const [x, z, r] of [[-3.4, -2.6, 0.9], [3.2, -3.2, 1.0], [-1.6, -4.6, 0.8], [5.4, -5.2, 0.9]]) { disc(r, 0.12, -0.2, 0x1d2028, x, z); const m = new THREE.Mesh(new THREE.TorusGeometry(r, 0.012, 6, 64), M(0x4a5060)); m.rotation.x = Math.PI / 2; m.position.set(x, -0.2, z); G.add(m); }
 }
+const CURL_W = { Index: [0.12, 0.2, 0.12], Middle: [0.16, 0.24, 0.15], Ring: [0.2, 0.28, 0.18], Little: [0.24, 0.32, 0.2], thumb: [0.25, 0.15, 0.1] };
 const _lq = new THREE.Quaternion(), _le = new THREE.Euler(), _lv = new V3(), _lw = new V3(), _lz = new V3();
 function lobbyPose(ch, dt) { // de pie, peso en una pierna, mano en la cintura, katana a la espalda y respiración suave
   const H = ch.vrm.humanoid, s = ch.model.v0 ? -1 : 1, t = LOBBY.t, br = Math.sin(t * 1.7), sw = Math.sin(t * 0.55), N = n => H.getNormalizedBoneNode(n);
@@ -3573,7 +3669,11 @@ function lobbyPose(ch, dt) { // de pie, peso en una pierna, mano en la cintura, 
   ch.root.updateMatrixWorld(true);
   const ax = _lv.set(1, 0, 0).applyQuaternion(ch.root.quaternion), fz = _lw.set(0, 0, 1).applyQuaternion(ch.root.quaternion); // ax: izquierda del personaje
   const up = N('rightUpperArm'), lo = N('rightLowerArm'), hd = N('rightHand'), th = N('rightUpperLeg');
-  if (up && lo && hd && th) { const T = th.getWorldPosition(_ikT); T.addScaledVector(ax, -0.1); T.y += 0.13; T.addScaledVector(fz, 0.045); ch.armIK(up, lo, hd, T, _ikP.copy(ax).multiplyScalar(-1).addScaledVector(fz, -0.45), 1); hd.quaternion.setFromEuler(_le.set(0, 0.9, 0.5 * s)); }
+  if (up && lo && hd && th) { const F = ch.model.fit, lv = F && (F.lv.spine || F.lv.hips), T = _ikT;
+    if (lv) { T.set(-s * (lv.hw + 0.035), lv.y + 0.02, lv.z - s * 0.05); hp.localToWorld(T); } else { th.getWorldPosition(T); T.addScaledVector(ax, -0.1); T.y += 0.13; }
+    ch.armIK(up, lo, hd, T, _ikP.copy(ax).multiplyScalar(-1).addScaledVector(fz, -0.45), 1);
+    if (ch.grip === undefined) ch.gripInit(); // palma contra la cintura, dedos hacia delante y abajo siguiendo la cadera
+    if (ch.grip) { ch.root.updateMatrixWorld(true); ch.handGrip(ch.grip.R, _hG.copy(fz).multiplyScalar(0.72).addScaledVector(UP, -0.62).addScaledVector(ax, 0.22), _hN2.copy(ax).addScaledVector(UP, -0.15), 1, CURL_W); } }
   H.update(); if (ch.vrm.springBoneManager) ch.vrm.springBoneManager.update(Math.min(dt, 0.033));
   ch.blinkT -= dt; if (ch.blinkT < 0) ch.blinkT = rand(2, 5); if (ch.vrm.expressionManager) { const b = ch.blinkT < 0.12 ? Math.sin(ch.blinkT / 0.12 * Math.PI) : 0; ch.vrm.expressionManager.setValue('blink', b); ch.vrm.expressionManager.update(); }
   // katana cruzada a la espalda
@@ -3695,6 +3795,8 @@ function applyCosmetics() { // skin de armas y arma blanca de cada personaje
     c.gun.geometry = c.geo(c.weaponId);
   }
 }
+const SKIN_ORD = {}; // orden al azar, fijo durante la sesión
+function trimPool(max) { let n = 0; for (const k in CHAR_POOL) { const L = CHAR_POOL[k]; while (L.length && n + L.length > max) L.shift().destroy(); n += L.length; if (!L.length) delete CHAR_POOL[k]; } }
 async function newMatch() {
   const prev = state; state = 'loading';
   clearProj();
@@ -3707,18 +3809,18 @@ async function newMatch() {
   const nbB = nb;
   const list = [];
   list.push(new Ent('Tú', await makeChar(true, 0), false)); list[0].team = 0; list[0].nid = 0;
-  const skinPool = SKINLIB.map(x => 'u:' + x.id).filter(k => k !== S.skin); for (let q = skinPool.length - 1; q > 0; q--) { const r = Math.floor(Math.random() * (q + 1)); [skinPool[q], skinPool[r]] = [skinPool[r], skinPool[q]]; } // cada bot usa un modelo distinto de tu biblioteca (sin repetir mientras alcancen)
+  const skinPool = SKINLIB.map(x => 'u:' + x.id).filter(k => k !== S.skin); if (MODELS.bot) skinPool.push('bot'); { for (const k of skinPool) if (!(k in SKIN_ORD)) SKIN_ORD[k] = Math.random(); skinPool.sort((a, b) => SKIN_ORD[a] - SKIN_ORD[b]); } // cada bot usa un modelo distinto de tu biblioteca (sin repetir mientras alcancen)
   for (let i = 0; i < nbB; i++) {
     let name = BOT_TINTS[i % BOT_TINTS.length].name, tint = null, team = -1;
     if ((!TM())) tint = { ...BOT_TINTS[i % BOT_TINTS.length], top: '#d42c38', line: '#ff2a38', name: BOT_TINTS[i % BOT_TINTS.length].name + '·rojo' }; // enemigos en rojo desde tu punto de vista
     if (TM()) { team = i < nAl ? 0 : 1; const k = team === 0 ? i : i - nAl; name = (team === 0 ? ALLY_NAMES : FOE_NAMES)[k % (team === 0 ? ALLY_NAMES.length : FOE_NAMES.length)]; tint = { ...BOT_TINTS[(k + team * 3) % BOT_TINTS.length], top: team === 0 ? '#3a7dff' : '#d42c38', line: team === 0 ? '#4aa8ff' : '#ff2a38', name: (team ? 'rojo-' : 'azul-') + k }; }
-    let bmid = null; if (skinPool.length) { const kk = skinPool[i % skinPool.length]; try { if (await ensureSkin(kk)) { bmid = skinModelId(kk); tint = { ...(tint || BOT_TINTS[i % BOT_TINTS.length]), keep: i < skinPool.length }; } } catch (er) {} } // variedad: los bots usan skins de tu biblioteca
+    let bmid = null; if (skinPool.length) { const kk = skinPool[i % skinPool.length]; try { if (await ensureSkin(kk, true)) { bmid = kk === 'bot' ? 'bot' : skinModelId(kk); tint = { ...(tint || BOT_TINTS[i % BOT_TINTS.length]), keep: i < skinPool.length }; } } catch (er) {} } // variedad: los bots usan skins de tu biblioteca
     const e = new Ent(name, await makeChar(false, i, tint, bmid), true); e.team = team; e.nid = list.length;
     
     list.push(e);
   }
   
-  ents.push(...list); player = list[0]; ents.forEach((e, i) => e.idx = i); applyCosmetics();
+  trimPool(4); ents.push(...list); player = list[0]; ents.forEach((e, i) => e.idx = i); applyCosmetics();
   for (const e of ents) { e.alive = false; e.firstSpawn = true; }
   DEATHS.length = 0; INTEL.clear(); NOISE.length = 0;
   for (const e of ents) spawn(e);
@@ -3902,7 +4004,7 @@ function syncChar(e, dt) {
   let wallLean = 0; if (m.wall) wallLean = -(m.wall.n.x * lX + m.wall.n.z * lZ) * 0.4;
   const land = m.landImpact; m.landImpact = 0;
   // personajes simplificados: solo tu personaje lleva física de pelo/ropa; los demás pierden detalles de la cara y el contorno según la distancia
-  if ('springOn' in ch) { ch.springOn = e === player; ch.setDetail && ch.setDetail(e === player ? 0 : d2 < 14 * 14 ? 1 : 3); if (ch.setFar) ch.setFar(e !== player && !PHOTO.on && state !== 'menu' && ((e.isBot && S.botBlocks === true) || nearRank(e) >= 4 || (ch.far ? d2 > 24 * 24 : d2 > 27 * 27))); }
+  if ('springOn' in ch) { { const on = e === player || (d2 < 13 * 13 && nearRank(e) < 2); if (on && !ch.springOn) ch.resetPhysics(); ch.springOn = on; } ch.setDetail && ch.setDetail(e === player ? 0 : d2 < 14 * 14 ? 1 : 3); if (ch.setFar) ch.setFar(e !== player && !PHOTO.on && state !== 'menu' && ((e.isBot && S.botBlocks === true) || nearRank(e) >= 4 || (ch.far ? d2 > 24 * 24 : d2 > 27 * 27))); }
   const pitch = m.pitch + (e === player ? kick : 0);
   if (!e.aimV) e.aimV = new V3();
   aimDir(m.yaw, pitch, e.aimV);
@@ -3995,10 +4097,10 @@ async function libInit() {
   if (S.skin === 'custom') S.skin = SKINLIB.length ? 'u:' + SKINLIB[0].id : 'default';
   if (S.skin !== 'default' && !SKINLIB.some(x => 'u:' + x.id === S.skin)) S.skin = 'default';
 }
-async function ensureSkin(k) {
-  if (k === 'default') return true; const mid = skinModelId(k); if (MODELS[mid]) return true;
+async function ensureSkin(k, bot) { // los modelos de bots usan texturas de 512 (memoria de video); el tuyo, de 1024
+  if (k === 'default' || k === 'bot') return true; const mid = skinModelId(k); if (MODELS[mid]) { if (bot || MODELS[mid].cap >= 1024) return true; disposeModel(mid); }
   const buf = await idbGet('vrm:' + String(k).slice(2)); if (!buf) return false;
-  try { await registerModel(mid, buf); return true; } catch (e) { console.warn(e); return false; }
+  try { await registerModel(mid, buf, bot ? 512 : 1024); return true; } catch (e) { console.warn(e); return false; }
 }
 function renderSkinSeg() {
   const seg = $('skinSeg'); if (!seg) return;
@@ -4030,20 +4132,20 @@ async function swapPlayerSkin() {
   const ch = await makeChar(true, 0); const old = player.ch;
   player.ch = ch; scene.add(ch.root); ch.setVisible(player.alive); old.dispose(); if (ch.setWeapon) ch.setWeapon(player.weapon); applyCosmetics();
 }
-async function loadCustomVrms(files) {
+async function loadCustomVrms(files, forBots) {
   const info = $('skinInfo'); let last = null;
   for (const file of files) {
     info.textContent = 'Cargando ' + file.name + '…';
     try {
       const buf = await file.arrayBuffer(), id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), mid = 'u' + id;
-      await registerModel(mid, buf);
+      await registerModel(mid, buf, forBots ? 512 : 1024);
       let thumb = null; try { const t = MODELS[mid].template.meta && MODELS[mid].template.meta.thumbnailImage; if (t) { const c = document.createElement('canvas'); c.width = c.height = 64; c.getContext('2d').drawImage(t, 0, 0, 64, 64); thumb = c.toDataURL('image/jpeg', 0.75); } } catch (e) {}
       const nm = file.name.replace(/\.(vrm|glb)$/i, '').slice(0, 24);
       SKINLIB.push({ id, name: nm, thumb }); await idbSet('vrm:' + id, buf); await idbSet('vrmIdx', SKINLIB); last = 'u:' + id;
     } catch (e) { console.warn(e); info.innerHTML = '<span class="warn">No se pudo cargar ' + file.name + ': ' + (e.message || e) + '</span>'; await sleep(1800); }
   }
-  if (last) { S.skin = last; saveS(); await swapPlayerSkin(); }
-  refreshSkinUI();
+  if (last && !forBots) { S.skin = last; saveS(); await swapPlayerSkin(); }
+  refreshSkinUI(); if (last && forBots) { matchSig = ''; info.innerHTML = 'Listo: los bots usarán estos modelos en la próxima partida.'; }
 }
 
 function bindMenu() {
@@ -4139,6 +4241,7 @@ function bindMenu() {
   });
   // skin
   $('loadVrm').onclick = () => $('vrmFile').click();
+  $('loadBots').onclick = () => $('vrmBots').click(); $('vrmBots').onchange = e => { const f = [...e.target.files]; if (f.length) loadCustomVrms(f, true); e.target.value = ''; };
   $('vrmFile').onchange = e => { const f = [...e.target.files]; if (f.length) loadCustomVrms(f); e.target.value = ''; };
   upd();
 }
@@ -4167,6 +4270,7 @@ async function init() {
     const res = await fetch('model.json'); if (!res.ok) throw new Error('model.json ' + res.status);
     await registerModel('default', await unpackB64((await res.json()).model));
     VRM_OK = true;
+    try { const rb = await fetch('bot.vrm'); if (rb.ok) { loadEl.textContent = 'Cargando personaje de los bots…'; await registerModel('bot', await rb.arrayBuffer(), 512); } } catch (e) { console.warn('bot.vrm', e); }
     await libInit(); if (!(await ensureSkin(S.skin))) S.skin = 'default';
   } catch (e) {
     console.warn(e); loadEl.textContent = 'No se pudo cargar el personaje animado. Se usará el personaje básico.'; await sleep(1500);
