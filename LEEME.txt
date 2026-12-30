@@ -6,4 +6,4 @@ Kaze Arena - subir a GitHub Pages
 
 bot.vrm: modelo predeterminado de los bots (su licencia de VRoid Hub permite redistribuirlo).
 
-sonidos.json: sonidos de armas optimizados. Subirlo junto a index.html.
+sonidos.json: sonidos optimizados (armas, bajas, katana, salto). Subirlo junto a index.html.

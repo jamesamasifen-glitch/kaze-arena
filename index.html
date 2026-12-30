@@ -2588,7 +2588,7 @@ class Mover {
     else this.grounded = false;
     if (wasG && !this.grounded && v.y <= 0) this.coyote = 0.12;
     if (!wasG && this.grounded) {
-      this.airJumps = 1; this.flip = null; this.wall = null; this.landImpact = clamp(-landV / 24, 0, 1); if (landV < -6) this.events.push('land');
+      this.airJumps = 1; this.flip = null; this.wall = null; this.landImpact = clamp(-landV / 24, 0, 1); if (landV < -4) this.events.push('land');
       if (this.slideQueued && this.slideHeldNow && this.hs() > 5.5) { this.sliding = true; const h2 = this.hs(); if (h2 > 0.5 && h2 < 7.0) { this.vel.x *= 7.0 / h2; this.vel.z *= 7.0 / h2; } this.events.push('slide'); }
       this.slideQueued = false;
     }
@@ -2614,23 +2614,23 @@ function initAudio() {
 }
 // ======================= Sonidos grabados =======================
 const SND = { raw: null, buf: {}, bus: null, live: [], n: 0 };
-fetch('sonidos.json?v=34').then(r => r.ok ? r.json() : null).then(j => { SND.raw = j; decodeSnd(); }).catch(() => {}); // si falta el archivo, suenan los efectos sintetizados
+fetch('sonidos.json?v=35').then(r => r.ok ? r.json() : null).then(j => { SND.raw = j; decodeSnd(); }).catch(() => {}); // si falta el archivo, suenan los efectos sintetizados
 function decodeSnd() {
   if (!AC || !SND.raw || SND.bus) return;
   const c = SND.bus = AC.createDynamicsCompressor(); c.threshold.value = -14; c.ratio.value = 5; c.attack.value = 0.002; c.release.value = 0.12; c.connect(master); // muchas armas a la vez no saturan
   for (const k in SND.raw) { const s = atob(SND.raw[k]), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
-    AC.decodeAudioData(u.buffer, b => { const d = b.getChannelData(0); let i = 0; const th = k.includes('_') ? 0.012 : 0.08; while (i < d.length && Math.abs(d[i]) < th) i++; SND.buf[k] = { b, off: Math.max(0, i / b.sampleRate - 0.002) }; }, () => {}); } // el MP3 agrega un silencio inicial: se salta para que el disparo suene al instante
+    AC.decodeAudioData(u.buffer, b => { const d = b.getChannelData(0); let i = 0; const th = k.includes('_') || k === 'katana' || k.startsWith('kill') ? 0.012 : 0.08; while (i < d.length && Math.abs(d[i]) < th) i++; SND.buf[k] = { b, off: Math.max(0, i / b.sampleRate - 0.002) }; }, () => {}); } // el MP3 agrega un silencio inicial: se salta para que el disparo suene al instante
   SND.raw = null;
 }
 const _sp = new V3();
 function playSnd(k, vol, o = {}) { // o: rate, at (posición en el mundo), own (corta la cola del disparo anterior de esa persona)
   const s = SND.buf[k]; if (!s || !AC) return false; if (vol < 0.015) return true;
-  const t = AC.currentTime, L = SND.live; if (L.length >= 28) { const x = L.shift(); try { x.src.stop(); } catch (e) {} }
-  const src = AC.createBufferSource(); src.buffer = s.b; src.playbackRate.value = (o.rate || 1) * rand(0.975, 1.025); const g = AC.createGain(); g.gain.value = vol; let q = src;
+  const t = AC.currentTime, L = SND.live; if (L.length >= 28) { const q0 = L.findIndex(x => !x.keep), x = L.splice(Math.max(0, q0), 1)[0]; try { x.src.stop(); } catch (e) {} }
+  const src = AC.createBufferSource(); src.buffer = s.b; src.playbackRate.value = (o.rate || 1) * (o.keep ? 1 : rand(0.975, 1.025)); const g = AC.createGain(); g.gain.value = vol; let q = src;
   if (o.at) { _sp.subVectors(o.at, camera.position); const d = _sp.length(), e = camera.matrixWorld.elements;
     if (d > 12) { const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = clamp(15000 * Math.pow(12 / d, 1.15), 1400, 15000); q.connect(lp); q = lp; } // de lejos suena más apagado
     if (AC.createStereoPanner && d > 0.5) { const p = AC.createStereoPanner(); p.pan.value = clamp((_sp.x * e[0] + _sp.y * e[1] + _sp.z * e[2]) / d, -1, 1) * 0.75; q.connect(p); q = p; } }
-  q.connect(g).connect(SND.bus); const v = { src, g }; SND.n++;
+  q.connect(g).connect(SND.bus); const v = { src, g, keep: o.keep }; SND.n++;
   if (o.own) { const p = o.own.lastShotSnd; if (p) try { p.g.gain.setTargetAtTime(0, t, 0.05); } catch (e) {} o.own.lastShotSnd = v; }
   src.onended = () => { const i = L.indexOf(v); if (i >= 0) L.splice(i, 1); g.disconnect(); }; src.start(t, s.off); L.push(v); return true;
 }
@@ -2642,6 +2642,7 @@ function reloadSnd(e, W, dt) { // cada pieza suena en su momento; si cambias de 
   const L = RELSND[W.id]; if (!L) return; const p1 = 1 - e.reloadT / W.reload, p0 = p1 - dt / W.reload, me = e === player, d = me ? 0 : e.m.pos.distanceTo(player.m.pos); if (d > 14) return;
   for (const [k, f] of L) if (p0 < f && p1 >= f) playSnd(k, me ? 0.34 : 0.22 * (1 - d / 14), me ? { rate: W.dual ? 1.1 : 1 } : { at: e.m.pos });
 }
+let stepN = 0; const stepSnd = (k, vol, rate = 1) => playSnd(k + '_' + (1 + (stepN = (stepN + 1 + (Math.random() * 2 | 0)) % 3)), vol, { rate }); // tres variantes para que no se oiga repetido
 function sfxShot(vol = 1, pitch = 1) {
   if (!AC || vol < 0.02) return; const t = AC.currentTime;
   const src = AC.createBufferSource(); src.buffer = noiseBuf; const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1900 * pitch; bp.Q.value = 0.8;
@@ -2770,7 +2771,7 @@ function spawn(e) {
   
   const best = pickSpawn(e);
   e.m.reset(best, Math.atan2(-best.x, -best.z));
-  e.hp = 100; e.alive = true; e.prot = 2.0; e.mags = {}; e.reloadT = 0; e.bloom = 0; e.lastDmgT = 99; e.ch.setVisible(true); e.ch.resetPhysics();
+  e.hp = 100; e.alive = true; e.prot = 2.0; e.streak = 0; e.mags = {}; e.reloadT = 0; e.bloom = 0; e.lastDmgT = 99; e.ch.setVisible(true); e.ch.resetPhysics();
   e.m.P = styleParams('parkour');
   e.knives = 3; e.slashT = -1; e.throwT = -1; e.teleT = 0; if (e.katanaOut) removeProj(e.katanaOut);
 
@@ -2809,7 +2810,6 @@ function fireShot(e) {
   if (W.dual && e.dualSide && e.ch.getMuzzle2) e.ch.getMuzzle2(_mz); else e.ch.getMuzzle(_mz);
   _hp.set(m.pos.x, m.pos.y + 1.35, m.pos.z);
   if (e.vis === false || !isFinite(_mz.x) || _mz.distanceToSquared(_hp) > 1.6 * 1.6) { aimDir(m.yaw, m.pitch, _u); _mz.copy(_hp).addScaledVector(_u, 0.7); }
-  if (e.vis !== false && e.ch.root.visible) spawnFlash(_mz);
   _dmgAcc.clear();
   for (let p = 0; p < (W.pellets || 1); p++) {
     if (e === player) aimDir(m.yaw, m.pitch + kick, _dir); else aimDir(m.yaw, m.pitch, _dir);
@@ -2888,7 +2888,8 @@ function kill(t, a, head, wallbang, cause) {
   if (a !== t) a.kills++;
   addFeed(a, t, head, causeLabel(cause) + (wallbang ? ' · wallbang' : ''));
   if (t === player) { player.deathInfo = { k: a, cause: causeLabel(cause), head, dist: Math.round(a.m.pos.distanceTo(t.m.pos)), hp: Math.max(0, Math.ceil(a.hp)) }; KC.t = 0; KC.from.copy(camera.position); STYLE.v *= 0.4; }
-  if (a === player && t !== player) { beep(880, 0.09, 'sine', 0.18); beep(1320, 0.14, 'sine', 0.16, 0.08); beep(65, 0.16, 'sine', 0.3, 0, 40); if (head) beep(1760, 0.12, 'triangle', 0.1, 0.16); shake(0.12); FEEL.punch -= 3; styleOnKill(a, t, head, wallbang, cause); }
+  if (t === player) player.streak = 0;
+  if (a === player && t !== player) { player.streak = (player.streak || 0) + 1; if (!playSnd('kill' + Math.min(5, player.streak), 0.62, { rate: 1, keep: true })) { beep(880, 0.09, 'sine', 0.18); beep(1320, 0.14, 'sine', 0.16, 0.08); beep(65, 0.16, 'sine', 0.3, 0, 40); if (head) beep(1760, 0.12, 'triangle', 0.1, 0.16); } if (player.streak === 5) banner('¡ACE!', '5 bajas sin morir', 1.6); shake(0.12); FEEL.punch -= 3; styleOnKill(a, t, head, wallbang, cause); }
   
   modeOnKill(t, a, head, cause);
 }
@@ -2911,6 +2912,7 @@ function sfxGun(W, vol, e) {
 const CAUSE_LBL = { fall: 'Caída', katana: 'Katana', knife: 'Cuchillo', katanaThrow: 'Katana lanzada', slideAtk: 'Tajo deslizante' };
 const causeLabel = c => CAUSE_LBL[c] || (WEAPONS[c] ? WEAPONS[c].short : c || '');
 const isMeleeCause = c => c === 'katana' || c === 'slideAtk';
+const slashSnd = e => { const d = e === player ? 0 : e.m.pos.distanceTo(player.m.pos); return d > 25 || playSnd('katana', e === player ? 0.55 : 0.4 * (1 - d / 25), { at: e === player ? null : e.m.pos }); };
 function startSlash(e) {
   
   if (!e.alive || e.slashT >= 0 || e.slashCd > 0 || e.katanaOut || e.m.special || e.throwT >= 0) return false;
@@ -2930,7 +2932,7 @@ function startSlash(e) {
   }
   e.combo = e.comboT > 0 ? (e.combo + 1) % 3 : 0; const C = COMBO[e.combo];
   const sd = C.dur; e.slashDur = sd; // la hoz tiene la misma velocidad que la katana e.comboT = sd + 0.55; e.slashCd = sd * 0.82;
-  // sin impulso: el tajo no te empuja ni te hace saltar
+  slashSnd(e); // empieza con el movimiento: el golpe del sonido cae justo cuando corta la hoja
   return true;
 }
 const _mx = new V3();
@@ -3104,7 +3106,7 @@ function tickCombat(e, dt) {
   if (e.slashT >= 0) {
     e.slashT += dt; const p = e.slashT / e.slashDur;
     if (e.slideAtk) { if (p >= SLIDE_ATK.from && p <= SLIDE_ATK.to) { if (!e.slashHit) { e.slashHit = true; if (e === player || e.m.pos.distanceTo(player.m.pos) < 25) whoosh(e === player ? 0.22 : 0.08, 1800, 400, 0.2); } slashHit(e, SLIDE_ATK.dmg, SLIDE_ATK.range, 1.3, 'slideAtk'); } }
-    else { const C = COMBO[e.combo]; if (!e.slashHit && p >= C.hit) { e.slashHit = true; if (e === player || e.m.pos.distanceTo(player.m.pos) < 25) whoosh(e === player ? 0.2 : 0.08, 1800, 500, 0.16); slashHit(e, e.melee === 'scythe' ? Math.round(C.dmg * 0.6) : C.dmg, e.melee === 'scythe' ? 2.6 : 3.1, e.melee === 'scythe' ? 0.55 : 0.9, 'katana'); } }
+    else { const C = COMBO[e.combo]; if (!e.slashHit && p >= C.hit) { e.slashHit = true; if (!SND.buf.katana && (e === player || e.m.pos.distanceTo(player.m.pos) < 25)) whoosh(e === player ? 0.2 : 0.08, 1800, 500, 0.16); slashHit(e, e.melee === 'scythe' ? Math.round(C.dmg * 0.6) : C.dmg, e.melee === 'scythe' ? 2.6 : 3.1, e.melee === 'scythe' ? 0.55 : 0.9, 'katana'); } }
     if (p >= 1) { e.slashT = -1; e.slideAtk = false; }
   }
 }
@@ -4022,10 +4024,10 @@ function update(dt) {
     mixSwitch(p, dt);
     m.update(dt * MSPD(), inp);
     for (const ev of m.events) {
-      if (ev === 'jump') whoosh(0.08, 500, 1400, 0.12); else if (ev === 'djump' || ev === 'walljump') whoosh(0.14, 700, 2600, 0.2);
+      if (ev === 'jump') { if (!stepSnd('jump', 0.3)) whoosh(0.08, 500, 1400, 0.12); } else if (ev === 'djump' || ev === 'walljump') { if (!stepSnd('jump', 0.34, 1.12)) whoosh(0.14, 700, 2600, 0.2); }
       else if (ev === 'dash') whoosh(0.2, 2400, 500, 0.2); else if (ev === 'slide') whoosh(0.12, 300, 900, 0.3);
       else if (ev === 'bullet') whoosh(0.12, 400, 1800, 0.18); else if (ev === 'pad') beep(300, 0.25, 'sine', 0.15, 0, 900);
-      else if (ev === 'land') { beep(90, 0.08, 'sine', 0.15); shake(0.12 + m.landImpact * 0.5); }
+      else if (ev === 'land') { if (!stepSnd('land', 0.26 + m.landImpact * 0.4)) beep(90, 0.08, 'sine', 0.15); shake(0.12 + m.landImpact * 0.5); }
       if (ev === 'dash') shake(0.1); else if (ev === 'bullet') { shake(0.05); FEEL.punch += 1; } else if (ev === 'pad') shake(0.2); else if (ev === 'walljump' || ev === 'djump') shake(0.06);
       if (ev === 'djump') addStyle(8, 'Doble salto'); else if (ev === 'walljump') addStyle(14, 'Wall jump'); else if (ev === 'vault') addStyle(12, 'Vault');
       else if (ev === 'bullet') addStyle(8, 'Salto deslizado');
