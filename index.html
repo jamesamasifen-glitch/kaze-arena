@@ -695,8 +695,14 @@ function mapKit() {
     for (let i = 0; i < n; i++) { const p0 = a + da * i, p1 = a + da * (i + 1), y0 = yl + dy * i, y1 = y0 + dy;
       if (axis === 'z') addRamp(mn(l0, l1), mn(p0, p1), mx(l0, l1), mx(p0, p1), mx(0, y0 - 0.3), y0, y1, 'z', dir, col); else addRamp(mn(p0, p1), mn(l0, l1), mx(p0, p1), mx(l0, l1), mx(0, y0 - 0.3), y0, y1, 'x', dir, col); }
     worldGeos.length = k0; const g = axis === 'z' ? boxGeo(mn(l0, l1), 0, mn(a, b), mx(l0, l1), 1, mx(a, b)) : boxGeo(mn(a, b), 0, mn(l0, l1), mx(a, b), 1, mx(l0, l1)), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const u = axis === 'z' ? p.getZ(i) : p.getX(i), y = yl + (yh - yl) * (u - a) / (b - a); p.setY(i, p.getY(i) > 0.5 ? y : mx(mn(yl, y), y - 0.4, 0)); }
+    for (let i = 0; i < p.count; i++) { const u = axis === 'z' ? p.getZ(i) : p.getX(i), y = yl + (yh - yl) * (u - a) / (b - a); p.setY(i, p.getY(i) > 0.5 ? y - 0.13 : y - 0.38); }
     worldGeos.push(colorize(g, col, 0.06));
+    const ns = Math.max(4, Math.round((yh - yl) / 0.2)), rs = (yh - yl) / ns, tr = (b - a) / ns, lo = mn(l0, l1), hi = mx(l0, l1), sw = 0.16; // huellas de unos 20 cm de alto
+    const put = (u0, u1, y0, y1, v0, v1, top, side) => axis === 'z' ? paintBox(v0, y0, mn(u0, u1), v1, y1, mx(u0, u1), side, '#8b8f98', top) : paintBox(mn(u0, u1), y0, v0, mx(u0, u1), y1, v1, '#8b8f98', side, top);
+    for (let i = 0; i < ns; i++) { const u0 = a + tr * i, u1 = u0 + tr, y1 = yl + rs * (i + 0.5); // la altura media del escalón coincide con la rampa: el pie nunca se hunde más de 10 cm
+      put(u0, u1, y1 - rs - 0.02, y1, lo + sw, hi - sw, '#a9adb5', '#6d717a'); put(u0 - dir * 0.025, u0 + dir * 0.06, y1 - 0.045, y1 + 0.008, lo + sw, hi - sw, '#dcdee2', '#c3c6cc'); }
+    for (const v of [lo, hi - sw]) { const q = axis === 'z' ? boxGeo(v, 0, mn(a, b), v + sw, 1, mx(a, b)) : boxGeo(mn(a, b), 0, v, mx(a, b), 1, v + sw), pp = q.attributes.position; // zancas laterales
+      for (let i = 0; i < pp.count; i++) { const u = axis === 'z' ? pp.getZ(i) : pp.getX(i), y = yl + (yh - yl) * (u - a) / (b - a); pp.setY(i, pp.getY(i) > 0.5 ? y + 0.16 : y - 0.38); } worldGeos.push(colorize(q, '#7b808a', 0)); }
   };
   const gable = (x0, z0, x1, z1, y, h, alongX, col, solid = false) => { // tejado a dos aguas (decorativo)
     const w = alongX ? z1 - z0 : x1 - x0, len = alongX ? x1 - x0 : z1 - z0, s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(0, h); s.closePath();
@@ -1096,7 +1102,7 @@ const blobTex = (() => { const c = document.createElement('canvas'); c.width = c
 const blobGeo = new THREE.PlaneGeometry(1.3, 1.3); blobGeo.rotateX(-Math.PI / 2);
 const blobMat = new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 function updateBlob(e) {
-  if (S.gfx === 'competitivo') { if (e.blob) e.blob.visible = false; return; }
+  if (e.blob) e.blob.visible = false; return; // sin sombras de personajes
   if (!e.blob) { e.blob = new THREE.Mesh(blobGeo, blobMat); scene.add(e.blob); }
   const m = e.m, gy = topAt(m.pos.x, m.pos.z, m.pos.y + 0.3), h = m.pos.y - gy;
   e.blob.visible = e.alive && e.vis !== false && e.ch.root.visible && gy > -50 && h < 8;
