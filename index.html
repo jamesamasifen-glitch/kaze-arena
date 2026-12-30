@@ -143,7 +143,7 @@
   <div id="feed"></div><div id="modebox" class="hidden"></div><div id="banner"></div>
   <div id="style"><div id="styleRank">D</div><div id="styleBar"><div id="styleFill"></div></div><div id="stylePops"></div></div>
   <div id="equip"></div>
-  <div id="perf"><span id="fps">--</span> FPS · <span id="ms">--</span> ms <span style="opacity:.55">· v34 prueba</span></div>
+  <div id="perf"><span id="fps">--</span> FPS · <span id="ms">--</span> ms <span style="opacity:.55">· v35</span></div>
   <div id="movestate"></div>
   <div id="speedo">0 <small>m/s</small></div>
   <div id="hpbox"><div id="hpbar"><div id="hpfill"></div></div><span id="hpnum">100</span></div>
@@ -500,11 +500,11 @@ const panelMat = new THREE.ShaderMaterial({
       else {
         vec3 T = vec3(vN.z, 0.0, -vN.x), V = normalize(vW - cameraPosition), d = vec3(dot(V, T), V.y, max(0.02, -dot(V, vN)));
         // la ventana es solo un hueco: el cuarto de detrás mide 3,2 m de alto y sobresale 1,2 m a cada lado
-        float H = 3.2, D = vS.z, x0 = -1.2, x1 = vS.x + 1.2; vec2 o = vec2(vU.x * vS.x, vR.x + vU.y * vS.y), sc = vS.xy / vec2(2.0 * H, H); if (vS.x > 7.0) { x0 = 0.0; x1 = vS.x; }
+        float H = 3.2, D = vS.z, x0 = -1.2, x1 = vS.x + 1.2; vec2 o = vec2(vU.x * vS.x, vR.x + vU.y * vS.y), sc = vS.xy / vec2(2.0 * H, H); if (vS.x > 7.05) { x0 = 0.0; x1 = vS.x; }
         float tz = D / d.z, tX = d.x > 0.0 ? (x1 - o.x) / d.x : (x0 - o.x) / min(d.x, -1e-4), tY = d.y > 0.0 ? (H - o.y) / d.y : -o.y / min(d.y, -1e-4);
         float t = min(tz, min(tX, tY)); vec3 p = vec3(o, 0.0) + d * t; vec3 wall = tx(vB, vec2(0.012, 0.95), vec2(0.0), vec2(0.0)).rgb;
-        if (t == tz) col = tx(vB, vec2(fract(p.x / (2.0 * H) + vR.y), p.y / H), dx * sc, dy * sc).rgb;
-        else if (t == tX) col = wall * 0.72;
+        if (tz <= min(tX, tY)) col = tx(vB, vec2(fract(p.x / (2.0 * H) + vR.y), p.y / H), dx * sc, dy * sc).rgb;
+        else if (tX <= tY) col = wall * 0.72;
         else if (d.y < 0.0) col = wall * 0.38 + 0.03;
         else { col = vec3(0.62); col += 0.9 * step(0.38, fract(p.x / 2.4)) * step(fract(p.x / 2.4), 0.62) * step(0.2, fract(p.z / 2.0)) * step(fract(p.z / 2.0), 0.8); }
         col *= 1.08 - 0.42 * p.z / D;
@@ -579,7 +579,7 @@ function buildMall() {
     // jardineras y bancas como cobertura baja
     for (const s of [-1, 1]) for (const q of [-1, 1]) { const px = 9.5 * s, pz = 14.6 * q; soft(px - 1.8, y, pz - 0.7, px + 1.8, y + 0.8, pz + 0.7, '#6f747e'); for (const dx of [-1.1, 0, 1.1]) natBush(px + dx, pz, 0.5, y + 0.7); soft(31.6 * s, y, 10.2 * q - 0.6, 35 * s, y + 1.1, 10.2 * q + 0.6, ACC[f]); soft(4 * s - 1.3, y, 11.6 * q - 0.45, 4 * s + 1.3, y + 0.5, 11.6 * q + 0.45, '#8a6a4c'); }
     // luces empotradas en el techo
-    for (let x = -54; x <= 54; x += 12) for (const z of [-13.2, 13.2, -22.6, 22.6]) deco(x - 1.6, y + 4.57, z - 0.2, x + 1.6, y + 4.6, z + 0.2, '#ffffff', 0);
+    for (let x = -54; x <= 54; x += 12) for (const z of [-13.2, 13.2, -22.6, 22.6]) { const X = Math.max(-51.6, Math.min(51.6, x)); deco(X - 1.6, y + 4.57, z - 0.2, X + 1.6, y + 4.6, z + 0.2, '#ffffff', 0); }
   });
   soft(-3.2, 0, -2.2, 3.2, 0.7, 2.2, '#6f747e'); for (const x of [-2.2, -0.7, 0.8, 2.3]) for (const z of [-1.1, 1.1]) natBush(x, z, 0.6, 0.6);
   // estandartes colgados en el atrio (altos: no tapan a nadie)
@@ -916,7 +916,8 @@ function shadowed(mat, flat) {
       .replace('#include <color_fragment>', `#include <color_fragment>
       if (uShdK > 0.0 && vSun > 0.02 && vShd.x > 0.0 && vShd.x < 1.0 && vShd.y > 0.0 && vShd.y < 1.0) {
         float z = vShd.z - 0.0002 - 0.00016 / max(vSun, 0.2), o = uShdT * 1.3;
-        float l = (texture(uShd, vec3(vShd.xy + vec2(-o, -o * 0.4), z)) + texture(uShd, vec3(vShd.xy + vec2(o * 0.4, -o), z)) + texture(uShd, vec3(vShd.xy + vec2(o, o * 0.4), z)) + texture(uShd, vec3(vShd.xy + vec2(-o * 0.4, o), z))) * 0.25;
+        float l = texture(uShd, vec3(vShd.xy + vec2(-o, -o * 0.4), z)) + texture(uShd, vec3(vShd.xy + vec2(o, o * 0.4), z)); // dos muestras opuestas; las otras dos solo hacen falta en el borde de la sombra
+        l = l < 0.004 ? 0.0 : l > 1.996 ? 1.0 : (l + texture(uShd, vec3(vShd.xy + vec2(o * 0.4, -o), z)) + texture(uShd, vec3(vShd.xy + vec2(-o * 0.4, o), z))) * 0.25;
         diffuseColor.rgb *= mix(uShdL, mix(vec3(1.0), uShdC, uShdK), 1.0 - l);
       }
       ${flat ? `if (uLook > 0.5) {
@@ -926,7 +927,7 @@ function shadowed(mat, flat) {
         ao *= 1.0 - sd * 0.3 * exp(-max(h, 0.0) * 1.5); if (uCeil > 0.0) ao *= 1.0 - sd * 0.16 * exp(-max(uCeil - h, 0.0) * 2.0);
         diffuseColor.rgb *= mix(vec3(ao) * vec3(0.97, 0.98, 1.06), vec3(1.0), ao);
         if (uTexK > 0.0) { vec2 q = up > 0.5 ? vWp.xz : vec2(abs(vWn.x) > 0.5 ? vWp.z : vWp.x, vWp.y); float k = floor(vKd + 0.5);
-          if (k > 0.5 && vShd.z < 2.0) { vec4 w = vec4(k == 1.0, k == 2.0, k == 3.0, k == 4.0); vec4 t = texture2D(uDt, q * dot(w, vec4(0.2, 0.16, 0.6, 0.17))) - 0.5; diffuseColor.rgb *= 1.0 + dot(t, w * vec4(0.42, 0.24, 0.42, 0.16)) * uTexK; } }
+          float vd = 1.0 / gl_FragCoord.w, fk = 1.0 - smoothstep(34.0, 46.0, vd); if (k > 0.5 && fk > 0.0) { vec4 w = vec4(k == 1.0, k == 2.0, k == 3.0, k == 4.0); vec4 t = texture2D(uDt, q * dot(w, vec4(0.2, 0.16, 0.6, 0.17))) - 0.5; diffuseColor.rgb *= 1.0 + dot(t, w * vec4(0.42, 0.24, 0.42, 0.16)) * uTexK * fk; } }
       }` : ''}`);
   };
   mat.customProgramCacheKey = () => 'shd' + (flat ? 1 : 0); mat.needsUpdate = true;
@@ -1500,7 +1501,7 @@ const BASE_STATES = ['walk', 'walkBack', 'walkBackLow', 'crouchIdle', 'crouchBac
 const MODEL_HEIGHT = 1.72;
 const MELEE_SEGS = [[0.1, 1.05], [1.05, 2.0], [2.0, 3.05]];
 // golpes del combo: duración en el juego (≈1.4× la velocidad original), momento del impacto y daño
-const COMBO = [{ dur: 0.46, hit: 0.36, dmg: 55 }, { dur: 0.46, hit: 0.42, dmg: 55 }, { dur: 0.52, hit: 0.35, dmg: 100 }];
+const COMBO = [{ dur: 0.46, hit: 0.36, dmg: 55 }, { dur: 0.46, hit: 0.42, dmg: 55 }, { dur: 0.52, hit: 0.35, dmg: 70 }];
 const SLIDE_ATK = { dur: 1.25, from: 0.22, to: 0.62, dmg: 100, range: 3.6 };
 
 function retargetClip(asset, vrm, name) {
@@ -2032,6 +2033,8 @@ class CharacterVRM {
     this.recoil = 0; this.t = Math.random() * 10; this.blinkT = rand(1, 4); this.bodyYaw = 0; this.landT = 0; this.slideT = 0; this.prevMode = 'ground'; this.springOn = true;
     this.aimDir = new V3(0, 0, 1);
     let R = model.farCol; if (!R) { try { R = model.farCol = vrmFarColors(vrm); } catch (e) { R = {}; } } const kp = !tint || tint.keep, fp = { jacket: (kp && R.top) || this.pal.jacket, hair: (kp && R.hair) || this.pal.hair, pants: R.pants, skin: R.skin, shoe: R.shoe };
+    { const L = this.lean, up = THREE.Object3D.prototype.updateMatrixWorld; let skipped = false; L.updateMatrixWorld = force => { // personaje lejano o fuera de cámara: su esqueleto no se dibuja, no se recalcula
+      if (!this.root.visible || !L.visible || !this.holder.visible) { skipped = true; return; } up.call(L, force || skipped); skipped = false; }; }
     this.px = makeFarProxy(fp, tint && tint.line); this.root.add(this.px.g); this.far = false;
   }
   setFar(f) { this.far = f; }
@@ -2172,7 +2175,7 @@ class CharacterVRM {
     this.lean.rotation.x += (leanX - this.lean.rotation.x) * (1 - Math.exp(-14 * dt));
     if (st.flip && st.flip.type === 'side') this.lean.rotation.z = leanZ; else { this.lean.rotation.z = wrapA(this.lean.rotation.z); this.lean.rotation.z += (leanZ - this.lean.rotation.z) * (1 - Math.exp(-12 * dt)); }
     // corrección del torso para que el arma siga apuntando a la mira (incluso en volteretas)
-    this.root.updateMatrixWorld(true);
+    this.rigWorld();
     if (aimW > 0 && st.alive) {
       _qY.setFromAxisAngle(UP, st.yaw).multiply(this.vrm.scene.quaternion);
       _qP.setFromAxisAngle(_vA.set(1, 0, 0), this.pitchSign * clamp(st.pitch, -1.2, 1.2) * 0.85);
@@ -2188,13 +2191,13 @@ class CharacterVRM {
       for (const [r, l] of this.armsN) if (r && l) { l.quaternion.set(r.quaternion.x, -r.quaternion.y, -r.quaternion.z, r.quaternion.w); }
     }
     if (st.dual && gunIn && this.lowK > 0.02 && !st.special && this.detail < 2 && st.mode !== 'climbw' && st.mode !== 'hang' && st.reloadP < 0 && !(st.switchP >= 0) && !(st.throwP >= 0) && !(st.meleeP >= 0)) {
-      this.root.updateMatrixWorld(true); const rg = _ikC.crossVectors(st.aim, _ikB.set(0, 1, 0)).normalize();
+      this.rigWorld(); const rg = _ikC.crossVectors(st.aim, _ikB.set(0, 1, 0)).normalize();
       for (const q of [0, 1]) { const sh = this.armsN[0][q]; if (!sh) continue; const sd = q ? -1 : 1, T = sh.getWorldPosition(_ikT); T.y -= 0.36; T.addScaledVector(_lowF, 0.24).addScaledVector(rg, 0.03 * sd); this.armIK(sh, this.armsN[1][q], this.armsN[2][q], T, _ikP.copy(rg).multiplyScalar(0.5 * sd).addScaledVector(_lowF, -0.8), this.lowK); }
-      if (this.grip === undefined) this.gripInit(); if (this.grip) { this.root.updateMatrixWorld(true); this.handGrip(this.grip.R, _hG.copy(gAim).addScaledVector(UP, -0.4), _hN2.copy(rg).multiplyScalar(-1), this.lowK, CURL_R); this.handGrip(this.grip.L, _hG.copy(gAim).addScaledVector(UP, -0.4), _hN2.copy(rg), this.lowK, CURL_R); }
+      if (this.grip === undefined) this.gripInit(); if (this.grip) { this.rigWorld(); this.handGrip(this.grip.R, _hG.copy(gAim).addScaledVector(UP, -0.4), _hN2.copy(rg).multiplyScalar(-1), this.lowK, CURL_R); this.handGrip(this.grip.L, _hG.copy(gAim).addScaledVector(UP, -0.4), _hN2.copy(rg), this.lowK, CURL_R); }
     }
     // IK de brazos: la mano derecha sostiene la empuñadura y la izquierda el guardamanos, sobre la línea de apuntado
     if ((aimW > 0.3 || st.low) && gunIn && !st.dual && !st.special && (st.mode === 'ground' || st.mode === 'air' || st.mode === 'slide' || st.mode === 'wall' || st.mode === 'dash') && !(st.evadeP >= 0) && !(st.rollP >= 0) && this.detail < 2 && st.reloadP < 0 && !(st.switchP >= 0) && !(st.throwP >= 0) && !(st.meleeP >= 0)) {
-      this.root.updateMatrixWorld(true);
+      this.rigWorld();
       const lk = this.lowK, aim = _ikA.copy(gAim), up0 = _ikB.set(0, 1, 0), rgt = _ikC.crossVectors(st.aim, up0).normalize(), pst0 = st.wclass === 'pistol'; // derecha del personaje mirando al aim
       const wI = Math.max(clamp(aimW, 0, 1), lk);
       const sR = this.armsN[0][0], eR = this.armsN[1][0];
@@ -2207,7 +2210,7 @@ class CharacterVRM {
         if (sL && eL && hL) { const G = _ikG.copy(T).addScaledVector(aim, fore); G.y += pst ? -0.045 : 0.025; G.addScaledVector(rgt, pst ? -0.03 : 0.03); this.reachShoulder(G, wI); this.armIK(sL, eL, hL, G, _ikP.copy(rgt).multiplyScalar(-0.75).addScaledVector(up0, -0.8), wI); }
         if (this.grip === undefined) this.gripInit();
         if (this.grip && this.detail < 2) { // mano derecha en la empuñadura y mano izquierda en el guardamano, con los dedos cerrados
-          this.root.updateMatrixWorld(true);
+          this.rigWorld();
           this.handGrip(this.grip.R, _hG.copy(aim).addScaledVector(up0, -0.55), _hN2.copy(rgt).multiplyScalar(-1).addScaledVector(up0, -0.15), wI, CURL_R);
           this.handGrip(this.grip.L, _hG.copy(aim).addScaledVector(up0, pst ? -0.5 : -0.1), _hN2.copy(rgt).multiplyScalar(pst ? -0.9 : 0.75).addScaledVector(up0, pst ? -0.2 : 0.65), wI, CURL_L);
         }
@@ -2215,7 +2218,7 @@ class CharacterVRM {
     }
     this.vrm.humanoid.update();
     if (this.lastP === undefined) this.lastP = this.root.position.clone(); else { if (this.lastP.distanceToSquared(this.root.position) > 6) this.resetPhysics(); this.lastP.copy(this.root.position); }
-    if (this.springOn && this.vrm.springBoneManager) { this.springAcc = (this.springAcc || 0) + dt; if (this.springAcc >= (this.detail > 0 ? 1 / 30 : 1 / 60) - 1e-4) { this.vrm.springBoneManager.update(Math.min(this.springAcc, 0.05)); this.springAcc = 0; } } // física de pelo a 60 Hz como máximo
+    if (this.springOn && this.vrm.springBoneManager) { this.springAcc = (this.springAcc || 0) + dt; if (this.springAcc >= (this.detail > 0 ? 1 / 30 : 1 / 60) - 1e-4) { if (this.rawRoot === undefined) { let q = this.vrm.humanoid.getRawBoneNode('hips'); while (q.parent && q.parent !== this.vrm.scene) q = q.parent; this.rawRoot = q; } this.rawRoot.updateMatrixWorld(true); this.vrm.springBoneManager.update(Math.min(this.springAcc, 0.05)); this.springAcc = 0; } } // física de pelo a 60 Hz como máximo
     // parpadeo
     this.blinkT -= dt; if (this.blinkT < 0) this.blinkT = rand(2, 5);
     if (this.vrm.expressionManager && this.detail < 1) { const b = this.blinkT < 0.12 ? Math.sin(this.blinkT / 0.12 * Math.PI) : 0; this.vrm.expressionManager.setValue('blink', b); this.vrm.expressionManager.update(); }
@@ -2254,6 +2257,10 @@ class CharacterVRM {
     if (!this.gc) this.gc = { p: new V3(), q: new THREE.Quaternion(), p2: new V3(), q2: new THREE.Quaternion(), yaw: 0, at: new V3() };
     const gc = this.gc; gc.at.copy(this.root.position); gc.yaw = this.root.rotation.y;
     gc.p.subVectors(this.gun.position, gc.at); gc.q.copy(this.gun.quaternion); gc.p2.subVectors(this.gun2.position, gc.at); gc.q2.copy(this.gun2.quaternion);
+  }
+  rigWorld() { // la puntería y los brazos trabajan sobre el esqueleto guía (55 nodos), no sobre el modelo entero (270)
+    const r = this.rig === undefined ? (this.rig = this.vrm.humanoid.normalizedHumanBonesRoot || null) : this.rig; if (!r || window.FULLW) { this.root.updateMatrixWorld(true); return; }
+    r.updateWorldMatrix(true, false); r.updateMatrixWorld(true);
   }
   gripInit() { // huesos de la mano y de los dedos (nodos normalizados) y su base local: dedos hacia delante, palma hacia abajo en la pose T
     const H = this.vrm.humanoid, g = n => H.getNormalizedBoneNode(n), nl = new V3(0, -1, 0);
@@ -2931,7 +2938,7 @@ function startSlash(e) {
     if (e === player) whoosh(0.25, 300, 1600, 0.3); return true;
   }
   e.combo = e.comboT > 0 ? (e.combo + 1) % 3 : 0; const C = COMBO[e.combo];
-  const sd = C.dur; e.slashDur = sd; // la hoz tiene la misma velocidad que la katana e.comboT = sd + 0.55; e.slashCd = sd * 0.82;
+  const sd = C.dur; e.slashDur = sd; e.comboT = sd + 0.55; e.slashCd = sd * 0.82;
   slashSnd(e); // empieza con el movimiento: el golpe del sonido cae justo cuando corta la hoja
   return true;
 }
@@ -3344,7 +3351,7 @@ function buildNav() {
     for (let t = 0; t < 4; t += 1 / 60) { x += vx / 60; z += vz / 60; vy -= PH.GRAV / 60; const ny = y + vy / 60; if (vy < 0) { const g = topAt(x, z, y); if (ny <= g) { land = navClosest(x, g, z, 3); break; } } y = ny; }
     if (land) { from.padTo = land; link(from, land, 6, 'pad'); }
   }
-  NAV.ready = true;
+  NAV.ready = true; navPrep();
 }
 function navClosest(x, y, z, r = 5) {
   let best = null, bd = 1e9;
@@ -3352,20 +3359,30 @@ function navClosest(x, y, z, r = 5) {
   return best;
 }
 let navHot = 1; // encarece cruzar el centro del mapa
+const NP = { n: 0, st: 0 };
+function navPrep() { // aplana el grafo y marca la zona conectada (de donde se puede ir y volver)
+  const L = NAV.nodes, N = L.length; NP.src = L[0]; NP.n = N; NP.cnt = L.reduce((s, n) => s + n.links.length, 0); NP.g = new Float64Array(N); NP.came = new Int32Array(N); NP.seen = new Int32Array(N); NP.done = new Int32Array(N); NP.st = 0;
+  NP.x = Float32Array.from(L, n => n.x); NP.y = Float32Array.from(L, n => n.y); NP.z = Float32Array.from(L, n => n.z); NP.hot = Uint8Array.from(L, n => Math.abs(n.x) < 15 && Math.abs(n.z) < 9 ? 1 : 0);
+  NP.off = new Int32Array(N + 1); NP.to = new Int32Array(NP.cnt); NP.c = new Float32Array(NP.cnt); let k = 0; for (let i = 0; i < N; i++) { NP.off[i] = k; for (const l of L[i].links) { NP.to[k] = l.n.i; NP.c[k++] = l.c; } } NP.off[N] = k;
+  NP.hf = new Float64Array(NP.cnt + N + 8); NP.hi = new Int32Array(NP.cnt + N + 8);
+  const rev = Array.from({ length: N }, () => []); for (let i = 0; i < N; i++) for (let q = NP.off[i]; q < NP.off[i + 1]; q++) rev[NP.to[q]].push(i);
+  const flood = (s, nx) => { const v = new Uint8Array(N), st = [s]; v[s] = 1; let c = 0; while (st.length) { const i = st.pop(); c++; nx(i, j => { if (!v[j]) { v[j] = 1; st.push(j); } }); } return [v, c]; };
+  let best = null, bc = 0; for (let t = 0; t < 12; t++) { const s = Math.floor((t + 0.5) * N / 12), f = flood(s, (i, F) => { for (let q = NP.off[i]; q < NP.off[i + 1]; q++) F(NP.to[q]); })[0], r = flood(s, (i, F) => rev[i].forEach(F))[0]; let c = 0; const m = new Uint8Array(N); for (let i = 0; i < N; i++) if (f[i] && r[i]) { m[i] = 1; c++; } if (c > bc) { bc = c; best = m; } if (bc > N * 0.5) break; }
+  NP.main = best || new Uint8Array(N).fill(1);
+}
 function navPath(a, b, partial) {
-  if (!a || !b) return null; if (a === b) return [b];
-  const N = NAV.nodes.length, g = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
-  const heap = []; const push = (i, f) => { heap.push([f, i]); let k = heap.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
-  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
-  const hgt = n => Math.hypot(n.x - b.x, n.y - b.y, n.z - b.z);
-  g[a.i] = 0; push(a.i, hgt(a)); let iter = 0, bestI = -1, bestH = 1e9;
-  while (heap.length && iter++ < 6000) {
-    const [, i] = pop(); if (closed[i]) continue; closed[i] = 1; if (partial) { const hh = hgt(NAV.nodes[i]); if (hh < bestH) { bestH = hh; bestI = i; } }
-    if (i === b.i) { const out = []; let k = i; while (k >= 0) { out.push(NAV.nodes[k]); k = came[k]; } return out.reverse(); }
-    for (const l of NAV.nodes[i].links) { const j = l.n.i, ng = g[i] + (navHot > 1 && Math.abs(l.n.x) < 15 && Math.abs(l.n.z) < 9 ? l.c * navHot : l.c); if (ng < g[j]) { g[j] = ng; came[j] = i; push(j, ng + hgt(l.n)); } }
+  if (!a || !b) return null; if (a === b) return [b]; if (NP.n !== NAV.nodes.length || NP.src !== NAV.nodes[0]) navPrep();
+  const { g, came, seen, done, x, y, z, off, to, c, hot, hf, hi } = NP, st = ++NP.st, bx = b.x, by = b.y, bz = b.z, B = b.i; let hn = 0;
+  const push = (i, f) => { let k = hn++; while (k > 0) { const p = (k - 1) >> 1; if (hf[p] <= f) break; hf[k] = hf[p]; hi[k] = hi[p]; k = p; } hf[k] = f; hi[k] = i; };
+  const pop = () => { const r = hi[0], f = hf[--hn], i = hi[hn]; let k = 0; for (;;) { let m = 2 * k + 1; if (m >= hn) break; if (m + 1 < hn && hf[m + 1] < hf[m]) m++; if (hf[m] >= f) break; hf[k] = hf[m]; hi[k] = hi[m]; k = m; } hf[k] = f; hi[k] = i; return r; };
+  const H = i => { const dx = x[i] - bx, dy = y[i] - by, dz = z[i] - bz; return Math.sqrt(dx * dx + dy * dy + dz * dz); };
+  const out = k => { const o = []; while (k >= 0) { o.push(NAV.nodes[k]); k = came[k]; } return o.reverse(); };
+  g[a.i] = 0; came[a.i] = -1; seen[a.i] = st; push(a.i, H(a.i)); let iter = 0, bestI = -1, bestH = 1e9;
+  while (hn && iter++ < 6000) {
+    const i = pop(); if (done[i] === st) continue; done[i] = st; if (i === B) return out(i); if (partial) { const h = H(i); if (h < bestH) { bestH = h; bestI = i; } }
+    for (let q = off[i], e = off[i + 1]; q < e; q++) { const j = to[q], ng = g[i] + (navHot > 1 && hot[j] ? c[q] * navHot : c[q]); if (seen[j] !== st || ng < g[j]) { seen[j] = st; g[j] = ng; came[j] = i; push(j, ng + H(j)); } }
   }
-  if (partial && bestI >= 0 && bestI !== a.i) { const out = []; let k = bestI; while (k >= 0) { out.push(NAV.nodes[k]); k = came[k]; } return out.reverse(); } // sin ruta completa: se acerca todo lo posible
-  return null;
+  return partial && bestI >= 0 && bestI !== a.i ? out(bestI) : null; // sin ruta completa: se acerca todo lo posible
 }
 function randomNavNode() { for (let k = 0; k < 20; k++) { const n = NAV.nodes[Math.floor(Math.random() * NAV.nodes.length)]; if (n && n.links.length > 1) return n; } return NAV.nodes[0]; }
 
@@ -3376,6 +3393,7 @@ function report(e, pos, foe, sure) { const k = intelKey(e); let L = INTEL.get(k)
 function intel(e, maxAge) { const L = INTEL.get(intelKey(e)) || []; let b = null, bs = 1e9; for (const r of L) { if (!r.foe.alive || tAll - r.t > maxAge) continue; const s = r.p.distanceTo(e.m.pos) + (tAll - r.t) * 4; if (s < bs) { bs = s; b = r; } } return b; }
 const rpick = a => a[Math.floor(Math.random() * a.length)];
 const _eye = new V3(), _tp = new V3(), _mm = new V3(), _bv = new V3();
+let pathFrame = -1;
 class BotAI {
   constructor(e) { this.e = e; this.err = { y: 0, p: 0, ty: 0, tp: 0, t: 0 }; this.stuckPos = new V3(); this.kit = null; this.reset(); }
   reset() {
@@ -3386,7 +3404,8 @@ class BotAI {
   }
   // ---- rutas ----
   pathTo(x, y, z) {
-    const mp = this.e.m.pos, a = navClosest(mp.x, mp.y, mp.z, 4) || navClosest(mp.x, mp.y, mp.z, 8), b = navClosest(x, y, z, 6);
+    const mp = this.e.m.pos, a = navClosest(mp.x, mp.y, mp.z, 4) || navClosest(mp.x, mp.y, mp.z, 8), b0 = navClosest(x, y, z, 6); let b = b0;
+    if (b0 && NP.main && !NP.main[b0.i] && (!a || NP.main[a.i])) { let bd = 1e9; for (const n of navNear(b0.x, b0.z, 7)) { if (!NP.main[n.i]) continue; const d = Math.hypot(n.x - b0.x, n.z - b0.z) + Math.abs(n.y - b0.y) * 2; if (d < bd) { bd = d; b = n; } } } // destino al que no se puede llegar: va al punto accesible más cercano en vez de recorrer todo el mapa buscando
     navHot = MAP === 'mall' && !this.vis && this.e.idx % 4 ? 2.6 : 1; // tres de cada cuatro rodean el atrio por las alas; el resto entra directo
     this.path = navPath(a, b, true); navHot = 1; this.pi = 0; this.repathT = rand(1.6, 2.4); this.cutT = 0;
     if (this.path && this.path.length > 1) { const p0 = this.path[0], p1 = this.path[1], l = p0.links.find(q => q.n === p1); if (l && l.type === 'walk' && navWalk({ x: mp.x, y: mp.y, z: mp.z }, p1)) this.pi = 1; }
@@ -3539,7 +3558,7 @@ class BotAI {
         if (!goal) goal = this.goal;
       }
       if (goal) {
-        if (!this.path || this.repathT <= 0 || this.pi >= this.path.length) { if (m.grounded || !this.path) this.pathTo(goal.x, goal.y, goal.z); }
+        if (!this.path || this.repathT <= 0 || this.pi >= this.path.length) { if ((m.grounded || !this.path) && tAll >= (this.nextPath || 0) && pathFrame !== tAll) { pathFrame = tAll; this.nextPath = tAll + 0.12; this.pathTo(goal.x, goal.y, goal.z); } }
         const s = this.step(dt, inp); if (this.climb) { this.runClimb(dt, inp); return inp; } if (this.leap) { this.runLeap(dt, inp); return inp; }
         if (s) { gx = s[0]; gz = s[1]; } else if (Math.hypot(goal.x - mp.x, goal.z - mp.z) > 1.4 && Math.abs(goal.y - mp.y) < 1.5) { gx = goal.x - mp.x; gz = goal.z - mp.z; } else { this.huntT = 0; this.goal = null; if (!see) { const L = INTEL.get(intelKey(e)); const r = L && L.find(q => q.foe === this.roleOf); if (r && r.p.distanceTo(mp) < 7) r.t = -99; } } // llegó y no hay nadie: descarta la pista
       }
@@ -3842,14 +3861,15 @@ function boardHTML() {
 const MS_LBL = { ground: 'correr', walk: 'caminar', crouch: 'agachado', air: 'aire', slide: 'deslizando', dash: 'dash', wall: 'wall run', idle: '' };
 let fpsAcc = 0, fpsN = 0;
 let hangShown = false;
+const TXT = {}; const setTxt = (id, v) => { v = String(v); if (TXT[id] !== v) { TXT[id] = v; $(id).textContent = v; } };
 function updateHUD(dt) {
   const p = player;
   { const hg = p.m.hang; if (!!hg !== hangShown) { hangShown = !!hg; $('hangBar').style.display = hg ? 'block' : 'none'; } if (hg) $('hangBar').firstChild.style.width = Math.max(0, 1 - hg.t / HANG_MAX) * 100 + '%'; }
-  $('hpfill').style.width = Math.max(0, p.hp) + '%'; $('hpnum').textContent = Math.max(0, Math.ceil(p.hp));
+  $('hpfill').style.width = Math.max(0, p.hp) + '%'; setTxt('hpnum', Math.max(0, Math.ceil(p.hp)));
   const Wp = WEAPONS[p.weapon];
   const kn = n => (S.keys[n] || '').replace(/^Key|^Digit/, '').replace('ShiftLeft', 'Shift').replace('Space', 'Espacio');
-  if (Wp.melee) { $('ammoN').textContent = '∞'; $('ammoMax').textContent = ''; $('reload').textContent = p.katanaOut ? `KATANA LANZADA · ${kn('katana')} = teletransporte` : `Clic / ${kn('melee')} = tajo · deslízate y ataca para el tajo deslizante`; }
-  else { $('ammoN').textContent = p.ammo; $('ammoMax').textContent = '/ ' + Wp.mag; $('reload').textContent = p.reloadT > 0 ? 'RECARGANDO' : p.switchT > 0 ? 'CAMBIANDO' : (p.ammo <= Math.ceil(Wp.mag * 0.2) ? `${kn('reload')} para recargar` : ''); }
+  if (Wp.melee) { setTxt('ammoN', '∞'); setTxt('ammoMax', ''); setTxt('reload', p.katanaOut ? `KATANA LANZADA · ${kn('katana')} = teletransporte` : `Clic / ${kn('melee')} = tajo · deslízate y ataca para el tajo deslizante`); }
+  else { setTxt('ammoN', p.ammo); setTxt('ammoMax', '/ ' + Wp.mag); setTxt('reload', p.reloadT > 0 ? 'RECARGANDO' : p.switchT > 0 ? 'CAMBIANDO' : (p.ammo <= Math.ceil(Wp.mag * 0.2) ? `${kn('reload')} para recargar` : '')); }
   const tpT = !TPOK ? ' · TP desactivado' : ` · TP ${p.tpLeft}/5${p.katCd > 0 ? ' · espera ' + Math.ceil(p.katCd) + ' s' : ''}`;
   const eq = `<span class="${p.katanaOut ? 'hot' : ''}">${p.katanaOut ? `${meleeName()} lanzada · [${kn('katana')}] teletransporte` : `${meleeName()} [${kn('katana')}] lanzar · [${kn('melee')}] tajo`}${tpT}</span>` + `<span class="${p.knives ? '' : 'off'}">Cuchillos [${keyName(S.keys.knife)}] ${p.knives}/3</span>`;
   if (eq !== HUDC.eq) { $('equip').innerHTML = eq; HUDC.eq = eq; }
@@ -3860,12 +3880,12 @@ function updateHUD(dt) {
   $('scope').classList.add('hidden');
   wheelLock -= dt;
   const lead = Math.max(...ents.map(modeScore));
-  $('score').textContent = MODE === 'squad' ? `Ronda ${SQ.round} · Azul ${SQ.score[0]} – ${SQ.score[1]} Rojo · a 5` : MODE === 'tdm' ? `Azul ${TEAM.score[0]} · Rojo ${TEAM.score[1]} / ${modeGoal()}` : `${MODES[MODE].name} · Tú ${modeScore(p)} · Líder ${lead} / ${modeGoal()}`;
+  setTxt('score', MODE === 'squad' ? `Ronda ${SQ.round} · Azul ${SQ.score[0]} – ${SQ.score[1]} Rojo · a 5` : MODE === 'tdm' ? `Azul ${TEAM.score[0]} · Rojo ${TEAM.score[1]} / ${modeGoal()}` : `${MODES[MODE].name} · Tú ${modeScore(p)} · Líder ${lead} / ${modeGoal()}`);
   $('timer').style.display = isFinite(matchT) ? '' : 'none';
-  const t = Math.max(0, isFinite(matchT) ? matchT : 0); $('timer').textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-  const hs = p.m.hs(); $('speedo').innerHTML = `${hs.toFixed(1)} <small>m/s</small>`;
+  const t = Math.max(0, isFinite(matchT) ? matchT : 0); setTxt('timer', `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`);
+  const hs = p.m.hs(); { const q = hs.toFixed(1); if (q !== HUDC.sp) { HUDC.sp = q; $('speedo').innerHTML = `${q} <small>m/s</small>`; } }
   const md = p.m.dashT > 0 ? 'dash' : p.m.wall ? 'wall' : p.m.sliding ? 'slide' : !p.m.grounded ? 'air' : p.m.crouch ? 'crouch' : hs > 5 ? 'ground' : hs > 0.5 ? 'walk' : 'idle';
-  $('movestate').textContent = MS_LBL[md];
+  setTxt('movestate', MS_LBL[md]);
   const sp = currentSpread(p);
   const extra = Math.round(Math.min(sp, 0.06) * 700);
   if (p.weapon !== xhLastW || xhDirty) { xhCur = xhFor(p.weapon); xhLastW = p.weapon; xhDirty = true; drawBig($('xhBig'), xhCur); }
