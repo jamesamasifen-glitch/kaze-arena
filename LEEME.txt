@@ -5,3 +5,5 @@ Kaze Arena - subir a GitHub Pages
 4) Espera 1-2 minutos: tu juego queda en https://TU-USUARIO.github.io/kaze-arena/
 
 bot.vrm: modelo predeterminado de los bots (su licencia de VRoid Hub permite redistribuirlo).
+
+sonidos.json: sonidos de armas optimizados. Subirlo junto a index.html.
