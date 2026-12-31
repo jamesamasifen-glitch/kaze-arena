@@ -143,7 +143,7 @@
   <div id="feed"></div><div id="modebox" class="hidden"></div><div id="banner"></div>
   <div id="style"><div id="styleRank">D</div><div id="styleBar"><div id="styleFill"></div></div><div id="stylePops"></div></div>
   <div id="equip"></div>
-  <div id="perf"><span id="fps">--</span> FPS · <span id="ms">--</span> ms <span style="opacity:.55">· v35</span></div>
+  <div id="perf"><span id="fps">--</span> FPS · <span id="ms">--</span> ms <span style="opacity:.55">· v36</span></div>
   <div id="movestate"></div>
   <div id="speedo">0 <small>m/s</small></div>
   <div id="hpbox"><div id="hpbar"><div id="hpfill"></div></div><span id="hpnum">100</span></div>
@@ -195,11 +195,12 @@
       <div class="field"><label>Campo de visión <b id="fovLbl"></b></label><input type="range" id="fov" min="60" max="100"></div>
       <div class="field"><label>Sensibilidad del ratón <b id="sensLbl"></b></label><input type="range" id="sens" min="0.2" max="3" step="0.05"></div>
       <div class="field"><label>Volumen <b id="volLbl"></b></label><input type="range" id="vol" min="0" max="1" step="0.05"></div>
+      <div class="field"><label>Sonido ambiente <b id="ambLbl"></b></label><input type="range" id="amb" min="0" max="1" step="0.05"></div>
       <div class="field"><label>Pantalla</label><label class="chk" style="margin:0"><input type="checkbox" id="fullChk"> Pantalla completa al jugar (así Ctrl+W no cierra la pestaña)</label></div>
       <div class="field"><label>Efectos</label><label class="chk" style="margin:0"><input type="checkbox" id="slowChk"> Cámara lenta en jugadas espectaculares</label></div>
       <div class="field"><label>Teletransporte</label><label class="chk" style="margin:0"><input type="checkbox" id="tpChk"> Permitir teletransporte con la katana/hoz (5 por partida, 5 s de espera tras lanzarla)</label></div>
       <div class="field"><label>Bots</label><label class="chk" style="margin:0"><input type="checkbox" id="blockChk"> Bots simplificados siempre (más fps, pero no se ven sus skins)</label></div>
-      <div class="field"><label>Escenario</label><label class="chk" style="margin:0"><input type="checkbox" id="texChk"> Texturas suaves en césped, arena, madera y muros</label></div>
+      <div class="field"><label>Escenario</label><label class="chk" style="margin:0"><input type="checkbox" id="texChk"> Texturas suaves en césped, arena, madera y muros</label><label class="chk" style="margin:0"><input type="checkbox" id="grassChk"> Pasto con viento</label></div>
     </div>
     </div>
     <div class="tab hidden" data-tab="teclas">
@@ -754,7 +755,7 @@ function buildSchool() {
   FLOOR_LEVELS = [0, 4, 8, 12];
   const { box, deco, soft, ghost, cyl, tree, bush, hedge, bench, slab, flight, sp, bld } = mapKit();
   const C = { wall: '#f3ebd9', wall2: '#e4d8bf', trim: '#7f93ad', brick: '#b5694f', wood: '#c79b62' };
-  campusEdge('#e7dcc5', '#5f7088', 2.4, '#a4d98a', '#8fc878', true);
+  campusEdge('#e7dcc5', '#5f7088', 2.4, '#86cf62', '#8fc878', true);
   const pave = (x0, z0, x1, z1) => deco(x0, 0, z0, x1, 0.03, z1, FLOOR, 0);
   // ================= EDIFICIO PRINCIPAL: x -40..40, z 8..22, 3 plantas =================
   const HOLES = [[-39.7, 12.9, -34.3, 21.8], [34.3, 12.9, 39.7, 21.8]];
@@ -798,7 +799,7 @@ function buildPark() {
   FLOOR_LEVELS = [0, 4, 8, 12];
   const { box, deco, soft, ghost, mesh, cyl, cone, flat, tree, bush, hedge, bench, slab, flight, sp, bld } = mapKit();
   const C = { white: '#f6f2ea', red: '#d9534a', blue: '#4f8fd0', teal: '#3fb5a8', yellow: '#f2c14e', pink: '#ee8fb4', purple: '#8e6bc4', wood: '#b98a5a', stone: '#8b8f98', orange: '#f08a3c', hh: '#5a4a72', hh2: '#463a5a' }, PAL = [C.red, C.yellow, C.teal, C.pink, C.blue, C.orange, C.purple];
-  campusEdge(C.teal, C.white, 2.2, '#a4d98a', '#8fc878', true);
+  campusEdge(C.teal, C.white, 2.2, '#86cf62', '#8fc878', true);
   const pave = (x0, z0, x1, z1) => deco(x0, 0, z0, x1, 0.03, z1, FLOOR, 0), disc = (x, z, r, y, col) => { const s = new THREE.Shape(); s.absarc(x, -z, r, 0, Math.PI * 2); flat(s, y, col, 0); };
   const beds = (x0, z0, x1, z1) => { soft(x0, 0, z0, x1, 0.5, z1, '#6f747e'); const n = Math.max(2, Math.round(Math.abs(x1 - x0) / 1.4)); for (let i = 0; i < n; i++) natBush(x0 + (x1 - x0) * (i + 0.5) / n, (z0 + z1) / 2, 0.5, 0.4); };
   pave(-6, 14, 6, 46.7); pave(-58, -1.8, 58, 1.8); pave(-1.8, -46, 1.8, -14); disc(0, 0, 14.5, 0.035, FLOOR);
@@ -851,10 +852,11 @@ function buildPark() {
 const SUN_DIR = new V3(30, 60, 22).normalize();
 let WORLD = null;
 const LOOK = new Set(['beach', 'mall']); // mapas con el aspecto nuevo
-const KINDS = [['#a4d98a', 1], ['#8fc878', 1], ['#7fae72', 1], ['#ecd9a6', 2], ['#b58a5a', 3], ['#8a6a4c', 3], ['#9a6b42', 3], ['#a08a72', 3]].map(([c, k]) => [new THREE.Color(c), k]);
+const KINDS = [['#86cf62', 1], ['#8fc878', 1], ['#7fae72', 1], ['#ecd9a6', 2], ['#b58a5a', 3], ['#8a6a4c', 3], ['#9a6b42', 3], ['#a08a72', 3]].flatMap(([c, k]) => [0, 0.22].map(l => [new THREE.Color(c).lerp(new THREE.Color(1, 1, 1), l), k])); // los pisos se aclaran un 22 % al construirse
 function bakeWorld() {
   const t0 = performance.now(), g = mergeGeometries(worldGeos); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k);
   const N = g.attributes.normal, B = g.attributes.color, cnt = N.count, day = new Float32Array(cnt * 3), night = new Float32Array(cnt * 3), dusk = new Float32Array(cnt * 3), look = LOOK.has(MAP), kd = new Float32Array(cnt), mall = MAP === 'mall';
+  try { grassScan(g.attributes.position, N, B); } catch (e) { console.warn('pasto', e); GRASS.grid = null; GRASS.vi = -1; }
   for (let i = 0; i < cnt; i++) {
     const nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i), sn = Math.max(0, nx * SUN_DIR.x + ny * SUN_DIR.y + nz * SUN_DIR.z), k = 0.6 + 0.4 * sn + 0.09 * Math.abs(nx) + (ny < -0.5 ? 0.08 : 0);
     const r = B.getX(i), gr = B.getY(i), b = B.getZ(i), j = i * 3;
@@ -964,6 +966,47 @@ function closeBlockedOpenings() {
   }
   return n;
 }
+// ======================= Pasto =======================
+// Briznas cortas con viento, solo donde de verdad hay césped. Se dibujan por zonas de 12 m y solo cerca de la cámara.
+const GRASS = { grp: new THREE.Group(), chunks: [], grid: null, u: { uT: { value: 0 }, uGA: { value: new THREE.Color() }, uGB: { value: new THREE.Color() } }, R: 27, vi: -1 };
+scene.add(GRASS.grp);
+const grassMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); shadowed(grassMat, false);
+{ const base = grassMat.onBeforeCompile; grassMat.onBeforeCompile = s => { base(s); Object.assign(s.uniforms, GRASS.u);
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT; varying float vH;')
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vH = position.y; vec2 gp = vec2(instanceMatrix[3][0], instanceMatrix[3][2]); float gd = distance(gp, cameraPosition.xz);
+      transformed *= 1.0 - smoothstep(16.0, 26.0, gd); // encoge a lo lejos: no aparece ni desaparece de golpe
+      float wv = sin(uT * 1.7 + gp.x * 0.35 + gp.y * 0.22) * 0.6 + sin(uT * 3.1 + gp.x * 1.3 - gp.y * 0.9) * 0.4; transformed.xz += vec2(0.055, 0.03) * wv * vH * vH;`);
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uGA, uGB; varying float vH;').replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(uGA, uGB, vH);\n#include <color_fragment>'); };
+  grassMat.customProgramCacheKey = () => 'grass1'; }
+const tuftGeo = (() => { let sd = 31; const r = () => (sd = (sd * 16807) % 2147483647, (sd - 1) / 2147483646), P = []; // mata de 7 briznas; altura 0..1
+  for (let i = 0; i < 7; i++) { const a = i / 7 * 6.28 + r(), d = 0.04 + r() * 0.17, x = Math.cos(a) * d, z = Math.sin(a) * d, f = r() * 6.28, w = 0.022 + r() * 0.012, h = 0.55 + r() * 0.45, l = 0.05 + r() * 0.08, cx = Math.cos(f) * w, cz = Math.sin(f) * w; P.push(x - cx, 0, z - cz, x + cx, 0, z + cz, x + Math.cos(a) * l, h, z + Math.sin(a) * l); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3)); return g; })();
+function grassScan(P, N, B) { // mapa del suelo visto desde arriba: qué celda de 25 cm tiene césped como capa superior
+  const C = 0.25, x0 = BOUNDS.x0, z0 = BOUNDS.z0, W = Math.ceil((BOUNDS.x1 - x0) / C), H = Math.ceil((BOUNDS.z1 - z0) / C), top = new Float32Array(W * H).fill(-9), on = new Uint8Array(W * H), col = KINDS.filter(k => k[1] === 1).map(k => k[0]); GRASS.vi = -1;
+  for (let i = 0; i < P.count; i += 3) { if (N.getY(i) < 0.9) continue; const y = P.getY(i); if (y < -0.05 || y > 0.2) continue;
+    const ax = P.getX(i), az = P.getZ(i), bx = P.getX(i + 1), bz = P.getZ(i + 1), cx = P.getX(i + 2), cz = P.getZ(i + 2), D = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz); if (Math.abs(D) < 1e-7) continue;
+    let gs = 0; for (const c of col) if ((c.r - B.getX(i)) ** 2 + (c.g - B.getY(i)) ** 2 + (c.b - B.getZ(i)) ** 2 < 0.004) gs = 1; if (gs && GRASS.vi < 0) GRASS.vi = i;
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - x0) / C)), i1 = Math.min(W - 1, Math.floor((Math.max(ax, bx, cx) - x0) / C)), j0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - z0) / C)), j1 = Math.min(H - 1, Math.floor((Math.max(az, bz, cz) - z0) / C));
+    for (let j = j0; j <= j1; j++) for (let q = i0; q <= i1; q++) { const k = j * W + q; if (top[k] >= y) continue; const px = x0 + (q + 0.5) * C, pz = z0 + (j + 0.5) * C, u = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / D, v = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / D; if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) continue; top[k] = y; on[k] = gs; } }
+  for (const s of solids) { if (s.min.y > 0.5 || s.max.y < 0.06) continue; const m = 0.12, i0 = Math.max(0, Math.floor((s.min.x - m - x0) / C)), i1 = Math.min(W - 1, Math.floor((s.max.x + m - x0) / C)), j0 = Math.max(0, Math.floor((s.min.z - m - z0) / C)), j1 = Math.min(H - 1, Math.floor((s.max.z + m - z0) / C)); for (let j = j0; j <= j1; j++) for (let q = i0; q <= i1; q++) on[j * W + q] = 0; }
+  GRASS.grid = { C, x0, z0, W, H, on };
+}
+const onGrass = (x, z) => { const g = GRASS.grid; if (!g) return false; const i = Math.floor((x - g.x0) / g.C), j = Math.floor((z - g.z0) / g.C); return i >= 0 && j >= 0 && i < g.W && j < g.H && g.on[j * g.W + i] === 1; };
+function buildGrass() {
+  for (const c of GRASS.chunks) { c.m.removeFromParent(); c.m.dispose(); } GRASS.chunks.length = 0; const g = GRASS.grid; if (!g || GRASS.vi < 0) return;
+  let sd = 4242; const r = () => (sd = (sd * 16807) % 2147483647, (sd - 1) / 2147483646), Z = new Map(), S0 = 14, dm = new THREE.Object3D(), cc = new THREE.Color();
+  for (let j = 0; j < g.H; j++) for (let i = 0; i < g.W; i++) { if (!g.on[j * g.W + i]) continue; if (r() > 0.42) continue; // unas 6 o 7 matas por metro cuadrado
+    const x = g.x0 + (i + r()) * g.C, z = g.z0 + (j + r()) * g.C, patch = 0.5 + 0.5 * Math.sin(x * 0.42 + Math.sin(z * 0.31) * 2) * Math.cos(z * 0.37), k = Math.floor(x / S0) + ',' + Math.floor(z / S0); let a = Z.get(k); if (!a) Z.set(k, a = []); a.push(x, z, r() * 6.28, 0.8 + r() * 0.5, 0.12 + 0.1 * patch + r() * 0.07, 0.9 + r() * 0.2); }
+  for (const a of Z.values()) { const n = a.length / 6, m = new THREE.InstancedMesh(tuftGeo, grassMat, n); let sx = 0, sz = 0;
+    for (let i = 0; i < n; i++) { const o = i * 6; dm.position.set(a[o], 0, a[o + 1]); dm.rotation.y = a[o + 2]; dm.scale.set(a[o + 3], a[o + 4], a[o + 3]); dm.updateMatrix(); m.setMatrixAt(i, dm.matrix); m.setColorAt(i, cc.setScalar(a[o + 5])); sx += a[o]; sz += a[o + 1]; }
+    m.computeBoundingSphere(); m.matrixAutoUpdate = false; m.visible = false; GRASS.grp.add(m); GRASS.chunks.push({ m, x: m.boundingSphere.center.x, z: m.boundingSphere.center.z, r: m.boundingSphere.radius }); }
+}
+function grassLight(src) { if (GRASS.vi < 0) return; const j = GRASS.vi * 3; GRASS.u.uGA.value.setRGB(src[j] * 0.66, src[j + 1] * 0.8, src[j + 2] * 0.5); GRASS.u.uGB.value.setRGB(src[j] * 1.08, src[j + 1] * 1.13, src[j + 2] * 0.78); }
+function updateGrass(dt) {
+  const on = GRASS.chunks.length > 0 && S.grass !== false && S.gfx !== 'competitivo'; GRASS.grp.visible = on; if (!on) return;
+  GRASS.u.uT.value += dt; const c = camera.position; for (const k of GRASS.chunks) { const d = Math.hypot(k.x - c.x, k.z - c.z) - k.r; k.m.visible = d < GRASS.R && c.y < 30; }
+}
 function greenery() { // arbustos, flores y hierba pegados a las fachadas y en los bordes del césped; nunca sobre los caminos
   if (!NAT.ready) return; let sd = 777; const rnd = () => (sd = (sd * 16807) % 2147483647, (sd - 1) / 2147483646), onPath = (x, z, r) => PAVED.some(q => x > q[0] - r && x < q[2] + r && z > q[1] - r && z < q[3] + r) || (MAP === 'beach' && x > 33.5) || Math.hypot(x, z) < (MAP === 'park' ? 15.2 : 0);
   const put = (x, z) => { if (x < BOUNDS.x0 + 0.6 || x > BOUNDS.x1 - 0.6 || Math.abs(z) > 46 || onPath(x, z, 0.35) || !natFree(x, z, 0.3)) return; const k = rnd(); if (k < 0.68) natBush(x, z, 0.45 + rnd() * 0.4); else natAdd(k < 0.84 ? 'Flowers' : 'Grass', x, 0.01, z, 0.45 + rnd() * 0.3, rnd() * 6.28); };
@@ -985,6 +1028,7 @@ function finishWorld() {
   if (MAP !== 'mall') greenery(); natCullTrees(); const g = bakeWorld(); natFlush(); buildPanels(); buildSkylights();
   arenaMesh = new THREE.Mesh(g, worldBasic); arenaMesh.receiveShadow = true; arenaMesh.castShadow = true; scene.add(arenaMesh);
   try { renderShadow(); } catch (e) { console.warn('sombra', e); }
+  try { buildGrass(); } catch (e) { console.warn('pasto', e); }
   if (glowGeos.length) { glowMesh = new THREE.Mesh(mergeGeometries(glowGeos), new THREE.MeshBasicMaterial({ vertexColors: true })); scene.add(glowMesh); }
   applyLighting();
 }
@@ -1005,7 +1049,7 @@ function buildBeach() {
   const { box, deco, soft, ghost, cyl, cone, blob, hedge, bench, sp, bld, slab, flight } = mapKit();
   const HC = ['#fff4e2', '#f9cfa8', '#b9e0e4', '#f7e3a1'], TR = ['#d9795d', '#4f9fc4', '#e0a94a', '#6fa58a'], WL = '#efe6d3', WC = '#c9b79a';
   let sd = 23; const rnd = () => (sd = (sd * 16807) % 2147483647, (sd - 1) / 2147483646);
-  addBox(-66, -1, -51, 52, 0, 51, '#a4d98a', { noWall: true }); decoBox(-260, -1.2, -260, 260, -1.0, 260, '#8fc878', 0);
+  addBox(-66, -1, -51, 52, 0, 51, '#86cf62', { noWall: true }); decoBox(-260, -1.2, -260, 260, -1.0, 260, '#8fc878', 0);
   deco(34, 0, -51, 52, 0.03, 51, '#ecd9a6', 0); deco(52, -0.6, -200, 300, -0.5, 200, '#4cb6dc', 0);
   for (const [a, b, c, d] of [[-62.4, -47.4, 52, -46.8], [-62.4, 46.8, 52, 47.4], [-62.4, -46.8, -61.8, 46.8]]) box(a, 0, b, c, 2.4, d, WL);
   for (const [a, b, c, d] of [[-63, -48, 53, -46.8], [-63, 46.8, 53, 48], [-63, -48, -61.8, 48], [51.2, -48, 53, 48]]) addBox(a, 2.4, b, c, 30, d, '#000', { invisible: true, noWall: true });
@@ -1087,6 +1131,7 @@ function applyLighting() {
   { const lk = LOOK.has(MAP), md = MAP === 'mall', dy = TOD() === 'day'; SHD.u.uShdC.value.setRGB(...(md ? [0.94, 0.955, 1.0] : lk && dy ? [0.58, 0.65, 0.80] : [0.62, 0.67, 0.80])); SHD.u.uShdL.value.setRGB(...(md && TOD() !== 'night' ? [1.55, 1.42, 1.14] : [1, 1, 1])); SHD.u.uLook.value = lk && S.gfx !== 'competitivo' ? 1 : 0; SHD.u.uTexK.value = S.gfx === 'competitivo' || S.tex === false ? 0 : 1; }
   const tod = TOD(), night = tod === 'night', dusk = tod === 'dusk', lit = false;
   const src = night ? WORLD.night : dusk ? WORLD.dusk : WORLD.day;
+  grassLight(src);
   WORLD.geo.attributes.color.array.set(src); WORLD.geo.attributes.color.needsUpdate = true;
   arenaMesh.material = lit ? worldLit : worldBasic;
   panelMat.uniforms.tint.value.set(night ? 0xd8dcff : dusk ? 0xffe6cf : 0xffffff);
@@ -2662,6 +2707,59 @@ function beep(f, dur, type = 'square', vol = 0.12, delay = 0, f2) {
   if (!AC) return; const t = AC.currentTime + delay; const o = AC.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
   const g = AC.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.01);
 }
+// ======================= Sonido ambiente =======================
+// Todo se genera por código: pájaros y viento de día, grillos y ranas de noche, olas y gaviotas en la playa, murmullo en el centro comercial.
+const AMB = { on: false, g: null, loops: {}, buf: {}, next: {}, SR: 22050 };
+const ambVol = () => S.amb === undefined ? 0.6 : S.amb;
+function ambMake(sec, fn) { const n = Math.floor(sec * AMB.SR), b = AC.createBuffer(1, n, AMB.SR), d = b.getChannelData(0); fn(d, AMB.SR, n); return b; }
+function ambInit() {
+  if (!AC || AMB.on) return; AMB.on = true; AMB.g = AC.createGain(); AMB.g.gain.value = 0; AMB.g.connect(master);
+  const TAU = Math.PI * 2, R = Math.random, norm = (d, p) => { let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); if (m) for (let i = 0; i < d.length; i++) d[i] *= p / m; };
+  const seam = (d, k) => { const n = d.length - k; for (let i = 0; i < k; i++) { const f = i / k; d[i] = d[i] * Math.sqrt(f) + d[n + i] * Math.sqrt(1 - f); } }; // bucle sin corte: la cola se funde con el inicio
+  const loopNoise = (sec, lo, hi, env) => ambMake(sec + 0.5, (d, sr, n) => { let a = 0, a2 = 0, a3 = 0, b = 0; const ka = 1 - Math.exp(-TAU * hi / sr), kb = 1 - Math.exp(-TAU * lo / sr); for (let i = 0; i < n; i++) { a += ka * (R() * 2 - 1 - a); a2 += ka * (a - a2); a3 += ka * (a2 - a3); b += kb * (a3 - b); d[i] = (a3 - b) * env(i / sr); } norm(d, 0.8); seam(d, Math.floor(0.5 * sr)); });
+  // notas de pájaro: [inicio, duración, frecuencia inicial, final, trino]
+  const bird = (L, notes) => ambMake(L, (d, sr) => { for (const [t0, du, f0, f1, tr = 0] of notes) { let ph = 0; const n = Math.floor(du * sr), o = Math.floor(t0 * sr); for (let i = 0; i < n && o + i < d.length; i++) { const x = i / n, f = f0 * Math.pow(f1 / f0, x) * (1 + (tr ? 0.06 * Math.sin(TAU * tr * i / sr) : 0)); ph += TAU * f / sr; d[o + i] += (Math.sin(ph) + 0.12 * Math.sin(2 * ph)) * Math.pow(Math.sin(Math.PI * x), 0.7); } } norm(d, 0.8); });
+  const B = AMB.buf;
+  B.bird1 = bird(0.9, [[0, 0.09, 3900, 3100], [0.14, 0.09, 3900, 3100], [0.28, 0.09, 4000, 3200], [0.44, 0.3, 2900, 3700, 24]]);
+  B.bird2 = bird(0.7, [[0, 0.16, 2600, 3500], [0.22, 0.34, 3300, 2300]]);
+  B.bird3 = bird(1.1, Array.from({ length: 9 }, (_, i) => [i * 0.11, 0.06, 4700 - i * 90, 3800 - i * 60]));
+  B.bird4 = bird(1.0, [[0, 0.2, 2100, 2200], [0.26, 0.14, 2700, 2650], [0.45, 0.42, 2400, 1900, 18]]);
+  B.gull = ambMake(1.5, (d, sr) => { for (let k = 0; k < 3; k++) { let ph = 0; const o = Math.floor(k * 0.42 * sr), n = Math.floor((0.36 - k * 0.04) * sr); for (let i = 0; i < n; i++) { const x = i / n, f = (1050 - k * 60) * (1 + 0.45 * Math.sin(Math.PI * Math.min(1, x * 1.6)) - 0.25 * x); ph += TAU * f / sr; d[o + i] += (Math.sin(ph) + 0.55 * Math.sin(2 * ph) + 0.35 * Math.sin(3 * ph)) * Math.pow(Math.sin(Math.PI * x), 0.6) * (1 - k * 0.2); } } norm(d, 0.8); });
+  const frog = (f0, len, am) => ambMake(len + 0.05, (d, sr) => { let ph = 0, l1 = 0, l2 = 0; const w0 = 2 * Math.sin(Math.PI * f0 * 5.2 / sr), n = Math.floor(len * sr); for (let i = 0; i < n; i++) { const x = i / n, f = f0 * (1 + 0.18 * x); ph = (ph + f / sr) % 1; const pulse = Math.pow(0.5 + 0.5 * Math.sin(TAU * am * i / sr), 2), s = (ph * 2 - 1) * pulse * Math.pow(Math.sin(Math.PI * x), 0.5); l1 += w0 * l2; l2 += w0 * (s - l1 - 0.35 * l2); d[i] = l2 + 0.12 * s; } norm(d, 0.8); });
+  B.frog1 = frog(150, 0.38, 30); B.frog2 = frog(210, 0.24, 38); B.frog3 = frog(115, 0.55, 22);
+  B.rustle = [0, 1, 2].map(() => ambMake(0.16, (d, sr, n) => { let a = 0, b = 0; for (let i = 0; i < n; i++) { const x = i / n; a += 0.62 * (R() * 2 - 1 - a); b += 0.2 * (a - b); d[i] = (a - b) * Math.sin(Math.PI * Math.min(1, x * 5) / 2) * Math.pow(1 - x, 2.2); } norm(d, 0.8); }));
+  // bucles largos
+  B.cricket = [[4250, 1.9, 0], [4720, 1.55, 0.35], [3880, 2.3, 0.7]].map(([f, rate, ph0]) => { const N = 8, L = N / rate; return ambMake(L, (d, sr) => { for (let k = 0; k < N; k++) for (let p = 0; p < 4; p++) { const o = Math.floor((k / rate + p * 0.034 + ph0 * 0.1) * sr), n = Math.floor(0.021 * sr), a = 0.7 + 0.3 * Math.sin(k * 1.9 + ph0); for (let i = 0; i < n && o + i < d.length; i++) d[o + i] += Math.sin(TAU * f * i / sr) * Math.sin(Math.PI * i / n) * a; } norm(d, 0.8); }); });
+  B.wind = loopNoise(11, 90, 520, t => 0.6 + 0.4 * Math.sin(TAU * t * 2 / 11) * Math.sin(TAU * t / 11));
+  B.waves = loopNoise(16, 120, 1500, t => { const w = (t % 5.333) / 5.333; return 0.14 + 0.86 * Math.pow(w < 0.32 ? w / 0.32 : Math.exp(-(w - 0.32) * 4.2), 1.5); });
+  B.crowd = loopNoise(9, 260, 900, t => 0.75 + 0.15 * Math.sin(TAU * t * 5 / 9) + 0.1 * Math.sin(TAU * t * 13 / 9));
+  const loop = (k, b, pan) => { const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = b; s.loop = true; if (/wind|waves|crowd/.test(k)) s.loopEnd = b.duration - 0.5; g.gain.value = 0; let q = s; if (AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = pan; q.connect(p); q = p; AMB.loops[k] = { g, p }; } else AMB.loops[k] = { g }; q.connect(g).connect(AMB.g); s.start(0, R() * b.duration * 0.6); };
+  loop('wind', B.wind, 0); loop('waves', B.waves, 0); loop('crowd', B.crowd, 0); B.cricket.forEach((b, i) => loop('cr' + i, b, [-0.7, 0.65, 0.1][i]));
+}
+function ambCall(b, vol, rate) { // un animal en algún lugar alrededor
+  const s = AC.createBufferSource(), g = AC.createGain(); s.buffer = b; s.playbackRate.value = rate; g.gain.value = vol; let q = s; if (AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = rand(-0.85, 0.85); q.connect(p); q = p; } q.connect(g).connect(AMB.g); s.onended = () => g.disconnect(); s.start(); AMB.calls = (AMB.calls || 0) + 1;
+}
+let ambT = 0;
+function updateAmb(dt) {
+  if (!AC || AC.state !== 'running') return; if (!AMB.on) { if (ambVol() <= 0) return; ambInit(); } ambT -= dt; if (ambT > 0) return; ambT = 0.2;
+  const t = AC.currentTime, tod = TOD(), nt = tod === 'night', dk = tod === 'dusk', mall = MAP === 'mall', beach = MAP === 'beach', V = (k, v) => AMB.loops[k].g.gain.setTargetAtTime(v, t, 0.7);
+  AMB.g.gain.setTargetAtTime(ambVol() * (state === 'paused' ? 0.35 : 1), t, 0.25);
+  const shore = beach ? clamp(1 - (46 - camera.position.x) / 85, 0.12, 1) : 0; V('waves', shore * shore * 0.42); if (beach && AMB.loops.waves.p) { const e = camera.matrixWorld.elements, dx = 48 - camera.position.x; AMB.loops.waves.p.pan.setTargetAtTime(clamp(dx / 30, -1, 1) * e[0] * 0.7, t, 0.2); }
+  V('wind', mall ? 0 : nt ? 0.05 : 0.085); V('crowd', mall ? (nt ? 0.02 : 0.1) : 0); const cr = mall ? 0 : nt ? 1 : dk ? 0.4 : 0; V('cr0', cr * 0.075); V('cr1', cr * 0.055); V('cr2', cr * 0.045);
+  const every = (k, a, b, fn) => { if (AMB.next[k] === undefined) AMB.next[k] = tAll + rand(0.5, b); if (tAll >= AMB.next[k]) { AMB.next[k] = tAll + rand(a, b); fn(); } }, B = AMB.buf;
+  if (mall) return;
+  if (!nt) { every('bird', dk ? 4 : 1.4, dk ? 10 : 4.5, () => ambCall(B['bird' + (1 + Math.floor(Math.random() * 4))], rand(0.06, 0.17), rand(0.88, 1.15))); if (beach) every('gull', 7, 17, () => ambCall(B.gull, rand(0.08, 0.15), rand(0.9, 1.1))); }
+  if (nt || dk) every('frog', dk ? 6 : 2.2, dk ? 14 : 6.5, () => { const b = B['frog' + (1 + Math.floor(Math.random() * 3))], v = rand(0.1, 0.2), r = rand(0.92, 1.1); ambCall(b, v, r); if (Math.random() < 0.5) setTimeout(() => { if (AC && AMB.on) ambCall(b, v * 0.8, r); }, 480); });
+}
+// pasos: suaves los tuyos, ubicables los de los demás; agachado no se oyen
+function stepTick(e, dt) {
+  const m = e.m, hs = Math.hypot(m.vel.x, m.vel.z); if (!AC || !e.alive || !m.grounded || m.crouch || m.sliding || hs < 2.2) { e.stepD = 0.9; return; }
+  e.stepD = (e.stepD === undefined ? 0.9 : e.stepD) - hs * dt; if (e.stepD > 0) return; e.stepD = hs > 6.5 ? 2.25 : 1.55;
+  const me = e === player, d = me ? 0 : e.m.pos.distanceTo(player.m.pos); if (d > 20) return; const v = me ? 0.075 : 0.26 * Math.pow(1 - d / 20, 1.4) * (TM() && e.team === player.team ? 0.4 : 1), at = me ? null : m.pos;
+  if (m.pos.y < 0.3 && AMB.on && onGrass(m.pos.x, m.pos.z)) { SND.buf.__r = { b: AMB.buf.rustle[Math.floor(Math.random() * 3)], off: 0 }; playSnd('__r', v * 1.1, { rate: rand(0.85, 1.1), at }); } else playSnd('land_' + (1 + Math.floor(Math.random() * 3)), v, { rate: rand(1.2, 1.38), at });
+  STEPN.n++;
+}
+const STEPN = { n: 0 };
 function whoosh(vol = 0.18, f0 = 600, f1 = 2400, dur = 0.18) {
   if (!AC) return; const t = AC.currentTime; const src = AC.createBufferSource(); src.buffer = noiseBuf;
   const bp = AC.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2; bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f1, t + dur);
@@ -4069,6 +4167,7 @@ function update(dt) {
   for (const e of ents) { // historial de posiciones (para el apunte humano de los bots) y ruido de pasos
     if (!e.hist) { e.hist = []; e.histAt = lag => { const t = tAll - lag; let best = null; for (const q of e.hist) { best = q; if (q.t >= t) break; } return best; }; }
     e.hist.push({ t: tAll, x: e.m.pos.x, y: e.m.pos.y, z: e.m.pos.z }); while (e.hist.length > 2 && e.hist[0].t < tAll - 0.35) e.hist.shift();
+    stepTick(e, dt);
     e.stepT = (e.stepT || 0) - dt; if (e.alive && e.m.grounded && e.m.hs() > 6.5 && e.stepT <= 0) { e.stepT = 0.4; noise(e, 14); }
   }
   for (const e of ents) { // nadie sale de la zona jugable
@@ -4309,7 +4408,7 @@ function bindMenu() {
     const L = loadout(); document.querySelectorAll('#loadoutSel select').forEach(sel => sel.value = L[+sel.dataset.i]);
     $('mspd').value = S.moveSpeed; $('mspdLbl').textContent = Math.round(S.moveSpeed * 100) + '%';
     $('jmp').value = S.jumpMul; $('jmpLbl').textContent = Math.round(S.jumpMul * 100) + '%'; $('kjmp').value = S.kjumpMul; $('kjmpLbl').textContent = Math.round(S.kjumpMul * 100) + '%'; $('grv').value = S.gravMul; $('grvLbl').textContent = Math.round(S.gravMul * 100) + '%';
-    $('vol').value = S.vol; $('volLbl').textContent = Math.round(S.vol * 100) + '%'; $('slowChk').checked = S.slowmo !== false;
+    $('vol').value = S.vol; $('volLbl').textContent = Math.round(S.vol * 100) + '%'; $('amb').value = ambVol(); $('ambLbl').textContent = Math.round(ambVol() * 100) + '%'; $('slowChk').checked = S.slowmo !== false;
   };
   $('oneSel').innerHTML = WEAPON_CLASSES.map(([g, ids]) => `<optgroup label="${g}">${ids.map(id => `<option value="${id}">${WEAPONS[id].name}</option>`).join('')}</optgroup>`).join(''); $('oneSel').onchange = () => { S.oneWeapon = $('oneSel').value; saveS(); };
   const seg = $('seg6'); seg.innerHTML = Object.entries(MODES).map(([k, v]) => `<button data-v="${k}">${v.name}</button>`).join('');
@@ -4342,6 +4441,8 @@ function bindMenu() {
   $('vol').oninput = e => { S.vol = +e.target.value; if (master) master.gain.value = 0.56 * S.vol; upd(); saveS(); };
   $('fullChk').checked = S.full !== false; $('fullChk').onchange = e => { S.full = e.target.checked; saveS(); };
   $('slowChk').onchange = e => { S.slowmo = e.target.checked; saveS(); };
+  $('amb').oninput = e => { S.amb = +e.target.value; ambT = 0; upd(); saveS(); };
+  $('grassChk').checked = S.grass !== false; $('grassChk').onchange = e => { S.grass = e.target.checked; saveS(); };
   $('texChk').checked = S.tex !== false; $('texChk').onchange = e => { S.tex = e.target.checked; saveS(); applyLighting(); };
   $('blockChk').checked = S.botBlocks !== false; $('blockChk').onchange = e => { S.botBlocks = e.target.checked; saveS(); };
   $('tpChk').checked = S.tp !== false; $('tpChk').onchange = e => { S.tp = e.target.checked; saveS(); };
@@ -4458,6 +4559,7 @@ function frame(now) {
   for (const o of padGroup.children) if (o.userData.pad) { const k = (tAll * 1.5) % 1; o.scale.setScalar(0.6 + k * 0.6); o.position.y = o.position.y; o.material.opacity = 1 - k; }
   if (deco.visible) for (const o of deco.children) { if (o.userData.spin) o.rotation.y += dt * 1.2; if (o.userData.float !== undefined) o.position.y += Math.sin(tAll * 0.6 + o.userData.float) * dt * 0.4; }
   if (shadowsOn && player) { sun.position.copy(player.m.pos).add(SUN_OFF); sun.target.position.copy(player.m.pos); }
+  updateGrass(dt); updateAmb(dt);
   const _t3 = performance.now();
   renderer.render(scene, camera);
   const _t4 = performance.now(); PROF.u += _t1 - _t0; PROF.s += _t2 - _t1; PROF.o += _t3 - _t2; PROF.r += _t4 - _t3; PROF.n++; if (_t4 - _t0 > PROF.max) PROF.max = _t4 - _t0;
