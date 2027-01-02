@@ -205,7 +205,7 @@
   <div id="feed"></div><div id="modebox" class="hidden"></div><div id="banner"></div>
   <div id="style"><div id="styleRank">D</div><div id="styleBar"><div id="styleFill"></div></div><div id="stylePops"></div></div>
   <div id="equip"></div>
-  <div id="perf"><span id="fps">--</span> FPS · <span id="ms">--</span> ms <span style="opacity:.55">· v52</span></div>
+  <div id="perf"><span id="fps">--</span> FPS · <span id="ms">--</span> ms <span style="opacity:.55">· v53</span></div>
   <div id="movestate"></div>
   <div id="speedo">0 <small>m/s</small></div>
   <div id="hpbox"><div id="hpbar"><div id="hpfill"></div></div><span id="hpnum">100</span></div>
@@ -263,6 +263,7 @@
       <div class="field"><label>Sonido ambiente <b id="ambLbl"></b></label><input type="range" id="amb" min="0" max="1" step="0.05"></div>
       <div class="field"><label>Pantalla</label><label class="chk" style="margin:0"><input type="checkbox" id="fullChk"> Pantalla completa al jugar (así Ctrl+W no cierra la pestaña)</label></div>
       <div class="field"><label>Color del contorno de los enemigos</label><div class="cols" id="foeCols"></div><p class="note" style="margin:8px 0 0">Automático elige el color que más resalta en cada mapa y clima.</p></div>
+      <div class="field"><label>Granadas</label><label class="chk" style="margin:0"><input type="checkbox" id="grChk"> Usar humo y cegadora en todos los modos (apagado: solo en Plantar la bomba)</label></div>
       <div class="field"><label>Indicadores de sonido <b id="svLbl"></b></label><label class="chk" style="margin:0 0 6px"><input type="checkbox" id="svChk"> Mostrar disparos, pasos y granadas alrededor de la mira</label><input type="range" id="svSize" min="0.7" max="1.5" step="0.1"></div>
       <div class="field"><label>Efectos</label><label class="chk" style="margin:0"><input type="checkbox" id="softChk"> Cegadora oscura en vez de blanca (para ojos sensibles a los destellos)</label><label class="chk" style="margin:0"><input type="checkbox" id="slowChk"> Cámara lenta en jugadas espectaculares</label><label class="chk"><input type="checkbox" id="kcChk"> Repetición de cómo te eliminaron</label></div>
       <div class="field"><label>Teletransporte</label><label class="chk" style="margin:0"><input type="checkbox" id="tpChk"> Permitir teletransporte con la katana/hoz (5 por partida, 5 s de espera tras lanzarla)</label></div>
@@ -2437,7 +2438,7 @@ function mergeSkinnedByMaterial(root) {
   root.traverse(o => {
     if (!o.isSkinnedMesh || Array.isArray(o.material) || !o.geometry.index || Object.keys(o.geometry.morphAttributes).length) return;
     const m = o.material, tex = m.uniforms && m.uniforms.map && m.uniforms.map.value;
-    const key = [m.name || m.uuid, tex ? tex.uuid : '', m.transparent, m.alphaTest || 0, m.side, o.parent ? o.parent.uuid : ''].join('|');
+    const key = [mtKey(m), tex ? (tex.source ? tex.source.uuid : tex.uuid) : '', m.transparent, m.alphaTest || 0, m.side, o.parent ? o.parent.uuid : ''].join('|');
     if (!groups.has(key)) groups.set(key, []); groups.get(key).push(o);
   });
   let merged = 0;
@@ -2502,6 +2503,24 @@ async function shrinkTextures(root, cap) {
   for (const [t, im, w, h] of jobs) { let b = null; try { b = await createImageBitmap(im, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); } catch (e) { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, w, h); b = c; } for (const q of src.get(t.source)) q.needsUpdate = true; t.image = b; t.needsUpdate = true; if (im.close) try { im.close(); } catch (e) {} }
   return { nTex, px0, px1 };
 }
+// ---- skins recargadas: se quedan solo con el parpadeo y se marcan como sólidas las piezas que no son transparentes de verdad
+function podaGestos(vrm, parpadea) {
+  const EM = vrm.expressionManager, K = new Map(), bl = EM && EM.getExpression && EM.getExpression('blink'), B = bl ? (bl.binds || bl._binds || []) : [];
+  if (parpadea) for (const b of B) if (b.primitives && b.index !== undefined) for (const p of b.primitives) { if (!K.has(p)) K.set(p, []); if (!K.get(p).includes(b.index)) K.get(p).push(b.index); }
+  const listo = new Map(); vrm.scene.traverse(o => { if (!o.isMesh || !o.geometry.morphAttributes || !Object.keys(o.geometry.morphAttributes).length) return; const g = o.geometry, A = g.morphAttributes, P = A.position; let k = (K.get(o) || []).filter(i => { const a = P && P[i]; if (!a) return false; for (let j = 0; j < a.count; j++) if (Math.abs(a.getX(j)) + Math.abs(a.getY(j)) + Math.abs(a.getZ(j)) > 1e-5) return true; return false; }); listo.set(o, k); });
+  const nuevo = new Map(); for (const [o, k] of listo) { const g = nuevo.get(o.geometry) || o.geometry.clone(); nuevo.set(o.geometry, g); for (const n in g.morphAttributes) { const A = o.geometry.morphAttributes[n]; if (k.length) g.morphAttributes[n] = k.map(i => A[i]); else delete g.morphAttributes[n]; } g.morphTargetsRelative = o.geometry.morphTargetsRelative; o.geometry = g; o.morphTargetInfluences = k.length ? k.map(() => 0) : undefined; o.morphTargetDictionary = undefined; }
+  if (EM) { const LB = []; for (const b of B) { if (!b.primitives) continue; const por = new Map(); for (const p of b.primitives) { const i = (listo.get(p) || []).indexOf(b.index); if (i < 0) continue; if (!por.has(i)) por.set(i, []); por.get(i).push(p); } LB.push([b, por]); }
+    for (const [b, por] of LB) { const e = [...por]; if (!e.length) { b.primitives = []; continue; } b.index = e[0][0]; b.primitives = e[0][1]; for (const [i, ps] of e.slice(1)) { const c = Object.assign(Object.create(Object.getPrototypeOf(b)), b); c.index = i; c.primitives = ps; bl.addBind(c); } }
+    for (const x of [...EM.expressions]) if (x !== bl || !parpadea) try { EM.unregisterExpression(x); } catch (e) {} }
+}
+function solidifica(root) { // mira la transparencia real donde cada pieza usa la textura
+  const C = new Map(), R = 512, data = im => { if (C.has(im)) return C.get(im); let d = null; try { const c = document.createElement('canvas'); c.width = c.height = R; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0, R, R); d = x.getImageData(0, 0, R, R).data; } catch (e) {} C.set(im, d); return d; }, uso = new Map(); let n = 0;
+  root.traverse(o => { if (!o.isMesh || Array.isArray(o.material) || !o.material.transparent || !o.geometry.index || !o.geometry.attributes.uv) return; const m = o.material; if (!uso.has(m)) uso.set(m, []); uso.get(m).push(o); });
+  for (const [m, L] of uso) { if ((m.opacity ?? 1) < 0.98) continue; const t = m.map; let bajo = 0, medio = 0, tot = 0; if (t && t.image) { const d = data(t.image); if (!d) continue; for (const o of L) { const ix = o.geometry.index, uv = o.geometry.attributes.uv, st = Math.max(3, Math.floor(ix.count / 9000) * 3); for (let i = 0; i + 2 < ix.count; i += st) { const a = ix.getX(i), b = ix.getX(i + 1), c = ix.getX(i + 2); for (const [p, q, r] of [[0.34, 0.33, 0.33], [0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]]) { const u = uv.getX(a) * p + uv.getX(b) * q + uv.getX(c) * r, v = uv.getY(a) * p + uv.getY(b) * q + uv.getY(c) * r, x = Math.floor((u - Math.floor(u)) * (R - 0.01)), y = Math.floor((v - Math.floor(v)) * (R - 0.01)), al = d[(y * R + x) * 4 + 3]; tot++; if (al < 30) bajo++; else if (al < 225) medio++; } } } }
+    if (tot && medio / tot > 0.03) continue; if (tot && bajo / tot > 0.9) continue; m.transparent = false; m.depthWrite = true; if (tot && bajo / tot > 0.004) { if (m.uniforms && m.uniforms.alphaTest) m.uniforms.alphaTest.value = 0.5; m.alphaTest = 0.5; } m.needsUpdate = true; n++; }
+  return n;
+}
+const mtKey = m => { if (!m.isMToonMaterial || !m.uniforms) return m.name || m.uuid; const o = []; for (const k in m.uniforms) { const v = m.uniforms[k].value; o.push(k + ':' + (v && v.isTexture ? (v.source ? v.source.uuid : v.uuid) : v && v.isColor ? v.getHexString() : v && v.toArray ? v.toArray().map(q => +q.toFixed(3)).join() : typeof v === 'number' ? +v.toFixed(4) : v)); } return o.join('|') + m.depthWrite + (m.isOutline ? 'o' : ''); };
 async function parseVRM(buffer, cap = 1024, tris = 60000) {
   const g = await gltfLoader.parseAsync(buffer, '');
   const vrm = g.userData.vrm; if (!vrm) throw new Error('El archivo no es un modelo VRM válido');
@@ -2509,6 +2528,8 @@ async function parseVRM(buffer, cap = 1024, tris = 60000) {
   try { VRMUtils.removeUnnecessaryVertices(g.scene); } catch (e) {}
   try { VRMUtils.removeUnnecessaryJoints(g.scene); } catch (e) {}
   try { fixMaterials(g.scene); } catch (e) { console.warn('materiales', e); }
+  try { podaGestos(vrm, tris > 20000); } catch (e) { console.warn('gestos', e); }
+  try { solidifica(g.scene); } catch (e) { console.warn('solido', e); }
   try { mergeSkinnedByMaterial(g.scene); } catch (e) { console.warn('merge', e); }
   try { simplifyModel(g.scene, triCount(g.scene) > tris ? await simpLoad() : null, tris); } catch (e) { console.warn('reducir', e); }
   const tx = cap ? await shrinkTextures(g.scene, S.gfx === 'competitivo' ? 512 : cap) : { nTex: 0, px0: 0, px1: 0 };
@@ -2858,8 +2879,8 @@ function fitBody(vrm) {
   out.sh = ['leftUpperArm', 'rightUpperArm'].map(rel); out.el = ['leftLowerArm', 'rightLowerArm'].map(rel); out.neck = rel('neck'); out.head = rel('head'); out.hips = hips;
   return out;
 }
-// física ligera: se queda la falda y, si el pelo es una sola cola, esa cola. Todo lo demás (ropa, adornos, colas, mechones, pecho) queda fijo
-const FIS_MAX = 84;
+// física ligera: solo se mueve el pelo si es una sola cola ligera. Todo lo demás (ropa, adornos, colas, mechones, pecho) queda fijo
+const FIS_MAX = 0; // huesos de falda que se mueven: 0 = falda fija
 function fisicaLigera(vrm) {
   const M = vrm.springBoneManager; if (!M) return; const H = vrm.humanoid, sc = vrm.scene, raw = n => H.getRawBoneNode(n), J = [...M.joints], por = new Map(); if (!J.length) return; sc.updateMatrixWorld(true);
   for (const j of J) { if (por.has(j.bone)) M.deleteJoint(j); else por.set(j.bone, j); } // algunos modelos repiten el mismo hueso muchas veces
@@ -2871,7 +2892,7 @@ function fisicaLigera(vrm) {
   for (const c of C) { if (c.b === 'head' || c.b === 'neck' || /hair|髪|ponytail/.test(c.n) && !/^(left|right)|hips|spine/.test(c.b)) { pelo.push(c); continue; } if (siF.test(c.n) && !/tail/.test(c.n)) falda.push(c); }
   const G = {}; if (!falda.length) { const X = C.filter(c => /^(hips|spine|leftUpperLeg|rightUpperLeg)$/.test(c.b) && !noF.test(c.n) && c.p.y < yh + 0.25 && c.p.y > yk && c.l > 0.1), A = new Set(X.map(c => Math.floor((Math.atan2(c.p.x - (hips ? P(hips).x : 0), c.p.z - (hips ? P(hips).z : 0)) + Math.PI) / 1.0473))); if (X.length >= 5 && A.size >= 4) falda.push(...X); } // sin nombre claro: un anillo de cadenas alrededor de la cadera es una falda
   const ok = new Set(); let nF = 0; const prof = j => { let k = 0; for (let b = j.bone; b.parent && por.has(b.parent); b = b.parent) k++; return k; }, FJ = falda.flatMap(c => c.L).sort((a, b) => prof(a) - prof(b)); for (const j of FJ) if (nF < FIS_MAX) { ok.add(j); nF++; }
-  const LG = pelo.filter(c => c.l > 0.17 && !/front|bang|fringe|前|side|横|ahoge|アホ/.test(c.n)).sort((a, b) => b.l - a.l), fuerte = LG.filter(c => c.l > LG[0].l * 0.6); let nP = 0; if (fuerte.length === 1 && fuerte[0].L.length <= 12 && nF + fuerte[0].L.length <= FIS_MAX + 8) for (const j of fuerte[0].L) { ok.add(j); nP++; } // una sola cola y ligera: se mueve
+  const LG = pelo.filter(c => c.l > 0.17 && !/front|bang|fringe|前|side|横|ahoge|アホ/.test(c.n)).sort((a, b) => b.l - a.l), fuerte = LG.filter(c => c.l > LG[0].l * 0.6); let nP = 0; if (fuerte.length === 1 && fuerte[0].L.length <= 12 && fuerte[0].L.length <= 12) for (const j of fuerte[0].L) { ok.add(j); nP++; } // una sola cola y ligera: se mueve
   for (const j of por.values()) if (!ok.has(j)) M.deleteJoint(j);
   vrm.userData = vrm.userData || {}; vrm.userData.fis = { antes: J.length, falda: nF, cola: nP };
 }
@@ -3844,7 +3865,7 @@ function spawn(e) {
   e.m.reset(best, Math.atan2(-best.x, -best.z));
   e.hp = 100; e.alive = true; e.prot = 2.0; e.streak = 0; e.mags = {}; e.reloadT = 0; e.bloom = 0; e.lastDmgT = 99; corpseEnd(e); e.ch.setVisible(true); e.ch.resetPhysics(); e.dmgBy = null;
   e.m.P = styleParams('parkour');
-  e.gren = { ...GR.N }; e.blindT = 0; if (e === player) { GR.hold = null; GR.blind = 0; RC.p = RC.y = RC.i = 0; } e.knives = 3; e.slashT = -1; e.throwT = -1; e.teleT = 0; if (e.katanaOut) removeProj(e.katanaOut);
+  e.gren = conGren() ? { ...GR.N } : { smoke: 0, flash: 0 }; e.blindT = 0; if (e === player) { GR.hold = null; GR.blind = 0; RC.p = RC.y = RC.i = 0; } e.knives = 3; e.slashT = -1; e.throwT = -1; e.teleT = 0; if (e.katanaOut) removeProj(e.katanaOut);
 
   if (MODE === 'gungame') switchWeapon(e, GG_ORDER[e.gg], true);
   else if (MODE === 'single') { if (e.isBot) e.ai.reset(); switchWeapon(e, S.oneWeapon && WEAPONS[S.oneWeapon] && !WEAPONS[S.oneWeapon].melee ? S.oneWeapon : 'm4', true); }
@@ -4831,13 +4852,14 @@ class BotAI {
 }
 
 // ======================= Granadas: humo y cegadora =======================
+const conGren = () => MODE === 'bomb' || S.grTodos === true; // humo y cegadora: de fábrica solo en Plantar la bomba
 const GR = { N: { smoke: 1, flash: 2 }, NAME: { smoke: 'Humo', flash: 'Cegadora' }, hold: null, L: [], S: [], blind: 0, blindMax: 1, in: 0, n: 0 };
 const grenGroup = new THREE.Group(); scene.add(grenGroup);
 const GR_GEO = (() => { const P = (g, c) => { const q = g.index ? g.toNonIndexed() : g, n = q.attributes.position.count, a = new Float32Array(n * 3), k = new THREE.Color(c); for (let i = 0; i < n; i++) k.toArray(a, i * 3); q.setAttribute('color', new THREE.BufferAttribute(a, 3)); q.deleteAttribute('uv'); return q; };
   const mk = (b, t) => mergeGeometries([P(new THREE.CylinderGeometry(0.06, 0.06, 0.19, 12), b), P(new THREE.CylinderGeometry(0.063, 0.063, 0.035, 12).translate(0, 0.03, 0), t), P(new THREE.CylinderGeometry(0.035, 0.05, 0.05, 10).translate(0, 0.12, 0), '#3a3f4a'), P(new THREE.BoxGeometry(0.02, 0.13, 0.035).translate(0.06, 0.08, 0), '#c8ccd4')]);
   return { smoke: mk('#5d6b62', '#dfe7ee'), flash: mk('#e9edf3', '#ff7a2f') }; })();
 const grenMat = new THREE.MeshToonMaterial({ gradientMap: grad, vertexColors: true });
-const smkGeo = new THREE.IcosahedronGeometry(1, 3), smkMat = toon({ color: '#dde3ea', emissive: '#707884' });
+const smkGeo = new THREE.IcosahedronGeometry(1, 2), smkMat = toon({ color: '#dde3ea', emissive: '#707884' });
 const GR_G = 15, _gr1 = new V3(), _gr2 = new V3(), _grm = new THREE.Matrix4(), _grq = new THREE.Quaternion(), _grs = new V3();
 function grenStep(p, dt, real) { // un paso de vuelo con rebotes; devuelve true si quedó quieta
   p.vel.y -= GR_G * dt; let rem = p.vel.length() * dt;
@@ -5132,7 +5154,7 @@ function pressCode(c, repeat) {
     if (canSwitch() && isK(c, 'prev')) switchWeapon(player, player.prevWeapon);
     if (isK(c, 'katana')) { if (player.katanaOut) { katanaTeleport(player); } else { throwKatana(player);  } }
     
-    for (const g of ['smoke', 'flash']) if (isK(c, g) && player.alive) { if (player.gren[g] > 0 && !(MODE === 'bomb' && BOMB.freeze > 0)) GR.hold = g; else beep(200, 0.08, 'square', 0.05); }
+    for (const g of ['smoke', 'flash']) if (isK(c, g) && player.alive && conGren()) { if (player.gren[g] > 0 && !(MODE === 'bomb' && BOMB.freeze > 0)) GR.hold = g; else beep(200, 0.08, 'square', 0.05); }
     if (isK(c, 'knife')) throwKnife(player); if (MODE === 'bomb' && isK(c, 'drop')) bombDrop(player);
     if (isK(c, 'melee')) startSlash(player);
     if (c === 'Escape' && !locked) pauseGame();
@@ -5518,7 +5540,7 @@ function updateHUD(dt) {
   if (Wp.melee) { setTxt('ammoN', '∞'); setTxt('ammoMax', ''); setTxt('reload', p.katanaOut ? `${kn('katana')} = teletransporte` : ''); }
   else { setTxt('ammoN', p.ammo); setTxt('ammoMax', '/ ' + Wp.mag); setTxt('reload', p.reloadT > 0 ? 'RECARGANDO' : p.switchT > 0 ? 'CAMBIANDO' : (p.ammo <= Math.ceil(Wp.mag * 0.2) ? `${kn('reload')} para recargar` : '')); }
   const pips = (n, m) => Array.from({ length: m }, (_, i) => `<i class="${i < n ? '' : 'n'}"></i>`).join('');
-  const eq = `<span class="${p.katanaOut ? 'hot' : ''}"><kbd>${kn('katana')}</kbd>${silImg('katana')}${TPOK ? (p.katCd > 0 ? `<b>${Math.ceil(p.katCd)}</b>` : pips(p.tpLeft, 5)) : ''}</span><span><kbd>${keyName(S.keys.knife)}</kbd>${silImg('knife')}${pips(p.knives, 3)}</span>` + ['smoke', 'flash'].map(g => `<span class="${GR.hold === g ? 'hot' : ''}${p.gren && p.gren[g] ? '' : ' off'}"><kbd>${keyName(S.keys[g])}</kbd>${ICON[g]}${pips(p.gren ? p.gren[g] : 0, GR.N[g])}</span>`).join('');
+  const eq = `<span class="${p.katanaOut ? 'hot' : ''}"><kbd>${kn('katana')}</kbd>${silImg('katana')}${TPOK ? (p.katCd > 0 ? `<b>${Math.ceil(p.katCd)}</b>` : pips(p.tpLeft, 5)) : ''}</span><span><kbd>${keyName(S.keys.knife)}</kbd>${silImg('knife')}${pips(p.knives, 3)}</span>` + (conGren() ? ['smoke', 'flash'] : []).map(g => `<span class="${GR.hold === g ? 'hot' : ''}${p.gren && p.gren[g] ? '' : ' off'}"><kbd>${keyName(S.keys[g])}</kbd>${ICON[g]}${pips(p.gren ? p.gren[g] : 0, GR.N[g])}</span>`).join('');
   if (eq !== HUDC.eq) { $('equip').innerHTML = eq; HUDC.eq = eq; }
   if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').style.opacity = 0; }
   HUDC.mt -= dt; if (HUDC.mt <= 0) { HUDC.mt = 0.1; modeHUD(); }
@@ -5753,7 +5775,7 @@ function update(dt) {
 }
 const _ld = { lx: 0, lz: 0 };
 const _frus = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere(), _oc = new V3(), _od = new V3();
-const FULLN = [4, 3, 2, 2], FULLD = [25, 20, 15, 12]; let frameNo = 0;
+const FULLN = [3, 2, 2, 1], FULLD = [22, 17, 13, 10]; let frameNo = 0;
 function computeVis(dt) {
   frameNo++; LINE_U.uRes.value.set(canvas.width, canvas.height); LINE_U.uPx.value = Math.max(1.35, 2.3 * canvas.height / 1080);
   _pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _frus.setFromProjectionMatrix(_pm);
@@ -5948,7 +5970,7 @@ async function loadCustomVrms(files, forBots) {
 // Quien crea la sala lleva la partida (bots, puntos, rondas). Cada jugador mueve a su personaje y comprueba sus propios disparos.
 const NET = { on: false, host: false, cli: false, live: false, rx: false, peer: null, conns: new Map(), up: null, code: '', players: [], roster: null, q: [], sT: 0, msg: '', bak: null, seen: 0, warn: 0 };
 const NW = ['m4', 'p90', 'shotgun', 'magnum', 'dualuzi', 'sniper', 'katana'], BPH = ['over', 'live', 'planted'], esc = s => String(s ?? '').replace(/[<>&"'`]/g, '').slice(0, 90), nickOf = s => (String(s || '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 14) || 'Jugador'), r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000, fin = (...a) => a.every(v => typeof v === 'number' && isFinite(v)), nowS = () => performance.now() / 1000, byNid = n => ents.find(e => e.nid === n);
-const CFG_K = ['mode', 'map', 'tod', 'night', 'roofs', 'allies', 'enemies', 'skill', 'nm', 'tp', 'oneWeapon'];
+const CFG_K = ['mode', 'map', 'tod', 'night', 'roofs', 'allies', 'enemies', 'skill', 'nm', 'tp', 'oneWeapon', 'grTodos'];
 const netLoad = () => window.Peer ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js'; s.onload = ok; s.onerror = () => no(new Error('no se pudo cargar el conector')); document.head.appendChild(s); });
 const mkPeer = id => new Promise((ok, no) => { const p = new window.Peer(id, window.KAZE_PEER || { debug: 0 }); const t = setTimeout(() => { p.destroy(); no(new Error('sin respuesta del servidor de salas')); }, 15000); p.on('open', () => { clearTimeout(t); ok(p); }); p.on('error', e => { clearTimeout(t); if (NET.onErr) NET.onErr(e); no(e); }); });
 const pid = c => 'kaze-arena-v1-' + c.toLowerCase();
@@ -5970,7 +5992,7 @@ function hostConn(c) { // cada amigo abre dos canales: uno seguro (sucesos) y ot
 function hostDrop(C) { if (!NET.conns.has(C.peer)) return; NET.conns.delete(C.peer); const P = NET.players.find(p => p.id === C.id); NET.players = NET.players.filter(p => p !== P); for (const e of ents) if (e.pid === C.id) { e.remote = false; e.isBot = true; e.ai = new BotAI(e); e.pid = null; if (state === 'playing') banner(`${P ? P.name : 'Un jugador'} salió`, 'un bot ocupa su lugar', 1.8); } try { C.ev && C.ev.close(); C.st && C.st.close(); } catch (e) {} roomSync(); }
 function roomSync() { netEv(['room', NET.players.map(p => [p.id, p.name, p.side]), cfgOut()]); for (const C of NET.conns.values()) sendTo(C, ['you', C.id]); netUI(); }
 const cfgOut = () => Object.fromEntries(CFG_K.map(k => [k, S[k] ?? null]));
-function cfgIn(c) { if (!c || typeof c !== 'object') return; if (!NET.bak) NET.bak = Object.fromEntries(CFG_K.map(k => [k, S[k]])); if (MODES[c.mode]) S.mode = c.mode; if (MAP_DEF[c.map]) S.map = c.map; if (TOD_L[c.tod]) S.tod = c.tod; S.night = !!c.night; S.roofs = ['on', 'off'].includes(c.roofs) ? c.roofs : 'auto'; S.allies = clamp(+c.allies || 0, 0, 4); S.enemies = clamp(+c.enemies || 1, 1, 5); S.skill = clamp(+c.skill || 0, 0, 100); S.nm = !!c.nm; S.tp = c.tp !== false; if (WEAPONS[c.oneWeapon]) S.oneWeapon = c.oneWeapon; if (NET.upd) NET.upd(); }
+function cfgIn(c) { if (!c || typeof c !== 'object') return; if (!NET.bak) NET.bak = Object.fromEntries(CFG_K.map(k => [k, S[k]])); if (MODES[c.mode]) S.mode = c.mode; if (MAP_DEF[c.map]) S.map = c.map; if (TOD_L[c.tod]) S.tod = c.tod; S.grTodos = c.grTodos === true; S.night = !!c.night; S.roofs = ['on', 'off'].includes(c.roofs) ? c.roofs : 'auto'; S.allies = clamp(+c.allies || 0, 0, 4); S.enemies = clamp(+c.enemies || 1, 1, 5); S.skill = clamp(+c.skill || 0, 0, 100); S.nm = !!c.nm; S.tp = c.tp !== false; if (WEAPONS[c.oneWeapon]) S.oneWeapon = c.oneWeapon; if (NET.upd) NET.upd(); }
 async function netJoin(code) {
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (code.length !== 5) { netMsg('El código tiene 5 letras o números.'); return; } netMsg('Entrando a la sala…');
   try { await netLoad(); const p = await mkPeer(undefined); NET.peer = p; await new Promise((ok, no) => { const t = setTimeout(() => no(new Error('no se pudo conectar con la sala')), 20000); NET.onErr = e => { clearTimeout(t); no(new Error(e.type === 'peer-unavailable' ? 'no existe una sala con ese código' : e.message)); }; const o = { metadata: { name: nickOf(S.nick) }, serialization: 'json' }, ev = p.connect(pid(code), { ...o, label: 'ev', reliable: true }); NET.up = { ev, st: null }; ev.on('open', () => { clearTimeout(t); NET.onErr = null; const st = p.connect(pid(code), { ...o, label: 'st', reliable: false }); NET.up.st = st; st.on('data', m => { NET.seen = nowS(); if (NET.live) snapIn(m); }); ok(); }); ev.on('data', m => { NET.seen = nowS(); cliRx(m); }); ev.on('close', () => { if (NET.cli) netLeave('La sala se cerró.'); }); });
@@ -6170,6 +6192,7 @@ function bindMenu() {
   $('vol').oninput = e => { S.vol = +e.target.value; if (master) master.gain.value = 0.56 * S.vol; upd(); saveS(); };
   colUI(); $('softChk').checked = !!S.softFlash; $('softChk').onchange = e => { S.softFlash = e.target.checked; saveS(); };
   { const q = () => { $('svLbl').textContent = S.svis === false ? 'apagados' : Math.round((+S.svSize || 1) * 100) + ' %'; }; $('svChk').checked = S.svis !== false; $('svSize').value = +S.svSize || 1; q(); $('svChk').onchange = e => { S.svis = e.target.checked; saveS(); q(); }; $('svSize').oninput = e => { S.svSize = +e.target.value; saveS(); q(); }; }
+  $('grChk').checked = S.grTodos === true; $('grChk').onchange = e => { S.grTodos = e.target.checked; saveS(); };
   $('fullChk').checked = S.full !== false; $('fullChk').onchange = e => { S.full = e.target.checked; saveS(); };
   $('slowChk').onchange = e => { S.slowmo = e.target.checked; saveS(); };
   $('amb').oninput = e => { S.amb = +e.target.value; ambT = 0; upd(); saveS(); };
