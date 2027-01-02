@@ -205,7 +205,7 @@
   <div id="feed"></div><div id="modebox" class="hidden"></div><div id="banner"></div>
   <div id="style"><div id="styleRank">D</div><div id="styleBar"><div id="styleFill"></div></div><div id="stylePops"></div></div>
   <div id="equip"></div>
-  <div id="perf"><span id="fps">--</span> FPS · <span id="ms">--</span> ms <span style="opacity:.55">· v49</span></div>
+  <div id="perf"><span id="fps">--</span> FPS · <span id="ms">--</span> ms <span style="opacity:.55">· v50</span></div>
   <div id="movestate"></div>
   <div id="speedo">0 <small>m/s</small></div>
   <div id="hpbox"><div id="hpbar"><div id="hpfill"></div></div><span id="hpnum">100</span></div>
@@ -2481,7 +2481,8 @@ function simplifyModel(root, M, max) {
 // ---- materiales: todos los personajes usan el mismo dibujo tipo anime y ningún brillo puede tapar el color de la textura ----
 function fixMaterials(root) {
   const map = new Map(); let n = 0; const conv = m => { if (!m) return m; if (map.has(m)) return map.get(m); let r = m;
-    if (m.isMToonMaterial) { const f = m.fragmentShader, a = 'col += rimMix * rim;', b = 'col += totalEmissiveRadiance;'; if (f.includes(a) && f.includes(b)) { m.fragmentShader = f.replace(a, 'float kzB = dot(col, vec3(0.3, 0.55, 0.15)); { vec3 ad = rimMix * rim; float l = max(ad.r, max(ad.g, ad.b)); col += ad * min(1.0, (0.05 + 0.38 * kzB) / max(l, 1e-4)); }').replace(b, '{ vec3 ad = totalEmissiveRadiance; float l = max(ad.r, max(ad.g, ad.b)); col += ad * min(1.0, (KZE) / max(l, 1e-4)); }'.replace('KZE', m.emissiveMap ? '0.16 + 0.45 * kzB' : '0.03 + 0.22 * kzB')).replace('#if defined( OUTLINE )', 'col /= max(1.0, max(col.r, max(col.g, col.b))); // si la luz pasa del máximo baja el brillo, no el color\n  #if defined( OUTLINE )'); } }
+    if (m.isMToonMaterial) { if (!m.shadeMultiplyTexture && m.map && !m.isOutline) { const s = m.shadeColorFactor, hi = Math.max(s.r, s.g, s.b), lo = Math.min(s.r, s.g, s.b); if (hi - lo < 0.14 && hi > 0.35) { m.shadeMultiplyTexture = m.map; s.set(0.8, 0.73, 0.8).multiply(m.color); m.needsUpdate = true; n++; } } // sombra blanca sin textura propia: la parte en sombra salía crema; ahora usa el dibujo de la skin
+      const f = m.fragmentShader, a = 'col += rimMix * rim;', b = 'col += totalEmissiveRadiance;'; if (f.includes(a) && f.includes(b)) { m.fragmentShader = f.replace(a, 'float kzB = dot(col, vec3(0.3, 0.55, 0.15)); { vec3 ad = rimMix * rim; float l = max(ad.r, max(ad.g, ad.b)); col += ad * min(1.0, (0.05 + 0.38 * kzB) / max(l, 1e-4)); }').replace(b, '{ vec3 ad = totalEmissiveRadiance; float l = max(ad.r, max(ad.g, ad.b)); col += ad * min(1.0, (KZE) / max(l, 1e-4)); }'.replace('KZE', m.emissiveMap ? '0.16 + 0.45 * kzB' : '0.03 + 0.22 * kzB')).replace('#if defined( OUTLINE )', 'col /= max(1.0, max(col.r, max(col.g, col.b))); // si la luz pasa del máximo baja el brillo, no el color\n  #if defined( OUTLINE )'); } }
     else if (m.isMeshStandardMaterial || m.isMeshBasicMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial) { n++; const em = m.emissive ? m.emissive.clone().multiplyScalar(m.emissiveIntensity ?? 1) : new THREE.Color(0, 0, 0); r = new MToonMaterial({ transparentWithZWrite: m.transparent && m.depthWrite }); r.name = m.name; r.color.copy(m.color); r.map = m.map; r.shadeMultiplyTexture = m.map; r.shadeColorFactor.copy(m.color).multiply(new THREE.Color(0.74, 0.68, 0.76)); r.shadingShiftFactor = -0.05; r.shadingToonyFactor = 0.9; r.giEqualizationFactor = 0.9; if (m.normalMap) { r.normalMap = m.normalMap; r.normalScale.copy(m.normalScale); } r.emissive.copy(em); if (m.emissiveMap) r.emissiveMap = m.emissiveMap; r.transparent = m.transparent; r.opacity = m.opacity; if (r.uniforms.alphaTest) r.uniforms.alphaTest.value = m.alphaTest; r.alphaTest = m.alphaTest; r.side = m.side; r.depthWrite = m.depthWrite; r.vertexColors = m.vertexColors; r.ignoreVertexColor = !m.vertexColors; map.set(m, r); conv(r); map.set(m, r); return r; }
     map.set(m, r); return r; };
   root.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material); }); return n;
@@ -4007,7 +4008,7 @@ function damage(t, a, d, head, at, wallbang, cause) {
 }
 function kill(t, a, head, wallbang, cause) {
   if (NET.cli && !NET.rx) return; cause = cause || a.weapon; if (NET.host) netEv(['kill', t.nid, a.nid, head ? 1 : 0, wallbang ? 1 : 0, cause]); t.dieT = tAll;
-  t.alive = false; t.deaths++; t.respawnT = t === player ? 3.4 : 2.6; t.killer = a; corpseStart(t, a, cause, head);
+  t.alive = false; relevo(t, a); t.deaths++; t.respawnT = t === player ? 3.4 : 2.6; t.killer = a; corpseStart(t, a, cause, head);
   if (t.katanaOut) removeProj(t.katanaOut);
   DEATHS.push({ p: t.m.pos.clone(), t: tAll, team: t.team }); if (DEATHS.length > 30) DEATHS.shift();
   if (a !== t) a.kills++;
@@ -4673,7 +4674,8 @@ class BotAI {
     const fit = id => { const W = WEAPONS[id], am = id === e.weapon ? e.ammo : (e.mags[id] ?? W.mag); return Math.abs(Math.log((d + 2) / (W.range + 2))) * 10 + (id === 'sniper' && d < 14 ? 14 : 0) + (am <= 0 ? 25 : 0) + (id === e.weapon ? -3 : 0); };
     const b = this.kit.slice().sort((x, y) => fit(x) - fit(y))[0]; if (b !== e.weapon) { switchWeapon(e, b); this.swapCd = combat ? 2.2 : 1.2; this.burst = 0; }
   }
-  think(dt) {
+  think(dt) { const i = this.think0(dt); return this.equipo ? this.equipo(dt, !!(this.target && this.vis), i) : i; }
+  think0(dt) {
     const e = this.e, m = e.m, mp = m.pos, sk = SK(); let W = WEAPONS[e.weapon];
     const inp = { wx: 0, wz: 0, jump: false, dash: false, slide: false, slideHeld: false, crouch: false, run: true, fire: false };
     const forced = this.force && tAll < this.forceT && this.force.alive, REACT = lerp(0.42, 0.17, sk) * (MODE === 'bomb' && tAll < (this.pre || 0) ? 0.55 : 1) * (forced && this.force === this.target ? 0.75 : 1), TURN = lerp(5.5, 14, sk) * (forced ? 1.45 : 1), ERR = Math.max(0.006, lerp(0.07, 0.013, sk)), CONE = lerp(0.07, 0.034, sk) * (W.semi ? 0.7 : 1), HEAD = lerp(0.06, 0.34, sk), SEE = Math.min(W.range * 2.2 + 24, lerp(50, 95, sk), isHor() ? 44 : 999);
@@ -4716,9 +4718,11 @@ class BotAI {
     } else {
       this.scopeT = 0; m.pitch *= 1 - Math.min(1, dt * 4);
       let ty = null; if (this.lastSeen && (this.lastSeenT < 1.6 || this.lastSeenT < 5 && this.lastSeen.distanceTo(mp) < 20)) ty = Math.atan2(this.lastSeen.x - mp.x, this.lastSeen.z - mp.z); else if (m.hs() > 1) ty = Math.atan2(m.vel.x, m.vel.z); // sigue apuntando a la esquina por donde te perdió
+      if (this.look > 0 && !forced) ty = this.lookY; // cuida la espalda del grupo
       if (ty !== null && !this.climb) { const k = forced ? lerp(1, 1.9, sk) : 1; m.yaw = wrapA(m.yaw + clamp(wrapA(ty - m.yaw) * Math.min(1, dt * 7 * k), -9 * dt * k, 9 * dt * k)); }
     }
     if (want && !W.semi) { if (this.pause > 0) { this.pause -= dt; want = false; } else { this.burst += dt; if (this.burst > lerp(0.5, 1.8, sk) * (dT > 26 ? 0.35 : 1) * rand(0.7, 1.3)) { this.burst = 0; this.pause = lerp(0.45, 0.1, sk) * rand(0.7, 1.4); } } } // de lejos dispara ráfagas cortas
+    if (!see && T && T.alive && !W.semi && W.pellets <= 1 && !W.melee && this.lastSeenT < 1.1 && this.lastSeen && GR.S.length && SK() > 0.45 && smoked(_eye, _tp.copy(this.lastSeen).setY(this.lastSeen.y + 1.1)) && losW(_eye, _tp) && Math.abs(wrapA(Math.atan2(this.lastSeen.x - mp.x, this.lastSeen.z - mp.z) - m.yaw)) < 0.12) want = true; // dispara a través del humo donde lo vio entrar
     inp.fire = want;
     // ---- movimiento ----
     if (see && this.knifeT <= 0 && e.knives > 0 && this.react <= 0 && dT > 5 && dT < 20 && e.throwCd <= 0 && !this.climb && Math.abs(this.err.y) < 0.05) { // cuchillo: mientras recarga, para rematar o por sorpresa
@@ -4762,7 +4766,7 @@ class BotAI {
         if (see && !(bb && bb.go)) goal = T.m.pos;
         else if (far) { if (this.goal !== bb.goal) { this.goal = bb.goal; this.path = null; this.post = null; } this.roleOf = null; this.huntT = 2; goal = bb.goal; }
         else if (inf && !this.cede(inf)) { if (this.roleT <= 0 || this.roleOf !== inf.foe || !this.goal) { this.roleT = rand(1, 1.8); this.roleOf = inf.foe; const g0 = this.goal; this.goal = this.plan(inf); if (this.goal !== g0) this.path = null; } goal = this.goal; this.lastSeen = (this.lastSeen || new V3()).copy(inf.p); if (tAll - inf.t < 1.5) this.lastSeenT = Math.min(this.lastSeenT, tAll - inf.t); }
-        else if (this.huntT <= 0 || !this.goal) { this.roleOf = null; this.huntT = rand(5, 8); this.goal = this.patrol(); this.path = null; } // sin pistas: patrulla zonas que su equipo no está cubriendo
+        else if (this.huntT <= 0 || !this.goal) { this.roleOf = null; this.huntT = rand(5, 8); const cz = SQD() && this.caza(e.idx); this.goal = cz ? cz.goal : this.patrol(); this.path = null; } // sin pistas: patrulla zonas que su equipo no está cubriendo
         if (!goal) goal = this.goal;
       }
       if (goal) {
@@ -4878,14 +4882,6 @@ function grenHUD(dt) { // pantalla cegada y visión dentro del humo
 }
 // los bots las usan con intención: cegar antes de entrar, tapar una zona o cubrirse
 function lob(e, x, y, z, v = 13) { const m = e.m.pos, dx = x - m.x, dz = z - m.z, d = Math.hypot(dx, dz) || 1, T = clamp(d / v, 0.45, 1.9); return new V3(dx / T, (y - m.y - 1.5) / T + 0.5 * GR_G * T, dz / T); }
-BotAI.prototype.nades = function (dt, see) {
-  const e = this.e, mp = e.m.pos, sk = SK(); this.grT = (this.grT ?? rand(2, 7)) - dt; if (this.grT > 0 || !e.gren || e.throwCd > 0 || this.climb || this.leap || e.using || MODE === 'gungame') return; this.grT = 0.4;
-  const go = (kind, x, y, z, v) => { const q = lob(e, x, y, z, v); if (q.y > 15) return false; _gr1.copy(q).normalize(); _gr2.set(mp.x, mp.y + 1.6, mp.z); if (raySolids(_gr2, _gr1, 3.5, 0, true)) return false; e.m.yaw = Math.atan2(q.x, q.z); if (!throwGren(e, kind, q)) return false; this.grT = rand(5, 10); return true; };
-  if (MODE === 'bomb' && e.gren.smoke > 0 && BOMB.freeze <= 0) { let P = null; if (isAtk(e) && BOMB.phase === 'live' && ZONES.r) { const Z = ZONES[BOMB.plan]; if (Math.hypot(Z.x - mp.x, Z.z - mp.z) < 32) P = ZONES.r[BOMB.plan].g; } else if (!isAtk(e) && BOMB.phase === 'planted' && BOMB.who && BOMB.who !== e && mp.distanceTo(BOMB.pos) < 26) P = BOMB.pos;
-    if (P && !GR.S.some(s => Math.hypot(s.c.x - P.x, s.c.z - P.z) < 7) && !GR.L.some(g => g.kind === 'smoke' && g.e.team === e.team)) { const d = Math.hypot(P.x - mp.x, P.z - mp.z); if (d > 7 && d < 30 && go('smoke', P.x, 0.3, P.z, 12)) return; } }
-  if (e.gren.smoke > 0 && see && e.hp < 45 && this.target && Math.random() < 0.35 * sk) { const t = this.target.m.pos, d = t.distanceTo(mp); if (d > 11 && go('smoke', lerp(mp.x, t.x, 0.4), mp.y, lerp(mp.z, t.z, 0.4), 13)) return; }
-  if (e.gren.flash > 0 && !see && this.lastSeen && this.lastSeenT > 0.4 && this.lastSeenT < 4 && Math.random() < 0.15 + 0.4 * sk) { const d = this.lastSeen.distanceTo(mp); if (d > 7 && d < 24 && Math.abs(this.lastSeen.y - mp.y) < 4) go('flash', this.lastSeen.x, this.lastSeen.y + 1.6, this.lastSeen.z, d / 1.05); }
-};
 
 // ======================= MODO: PLANTAR LA BOMBA =======================
 // 5 contra 5 sin reaparición. El equipo atacante planta en A o B; el defensor lo evita o desactiva. Cambio de lado tras la ronda 6, gana quien llegue a 7.
@@ -4904,8 +4900,8 @@ function bombRoutes() { // centro, puntos de reunión y de espera, calculados co
 }
 function bombRound() {
   bombMesh(); SQ.round++; if (SQ.round === BR.half + 1) BOMB.atk = 1 - BOMB.atk; SQ.t = BR.round; SQ.roundT = -1; CL.n = 0; REP.sp = null; REP.sy = undefined; INTEL.clear(); SWEEP.clear(); BOMB.slot = [0, 0]; if (!ZONES.r) bombRoutes();
-  for (const e of ents) { const w = e.weapon; e.alive = false; spawn(e); if (e === player && w && playerOrder().includes(w)) { switchWeapon(e, w, true); e.ammo = WEAPONS[e.weapon].mag; } e.prot = 0; e.using = false; if (e.ai) { e.ai.bj = null; e.ai.hold = null; } const c = isAtk(e) ? ZONES.T : ZONES.CT; e.m.yaw = isAtk(e) ? Math.PI : 0; }
-  clearProj(); resetGlass(); camY = player.m.pos.y; const A = ents.filter(isAtk); BOMB.carrier = A.length ? rpick(A) : null; BOMB.phase = 'live'; BOMB.freeze = BR.freeze; BOMB.site = null; BOMB.planter = null; BOMB.prog = 0; BOMB.who = null; BOMB.boomT = 0; BOMB.g.visible = false; BOMB.plan = Math.random() < 0.5 ? 'A' : 'B'; BOMB.planT = rand(0, 1); BOMB.pl = Math.floor(Math.random() * 4); BOMB.sus = null;
+  for (const e of ents) { const w = e.weapon; e.alive = false; spawn(e); if (e === player && w && playerOrder().includes(w)) { switchWeapon(e, w, true); e.ammo = WEAPONS[e.weapon].mag; } e.prot = 0; e.using = false; if (e.ai) { const q = e.ai; q.bj = q.hold = q.hp0 = q.ht = q.fl = q.ciega = q.hi = q.lk = null; q.hop = false; q.qn = 0; q.qt = tAll; } const c = isAtk(e) ? ZONES.T : ZONES.CT; e.m.yaw = isAtk(e) ? Math.PI : 0; }
+  clearProj(); resetGlass(); camY = player.m.pos.y; const A = ents.filter(isAtk); BOMB.carrier = A.length ? rpick(A) : null; BOMB.phase = 'live'; BOMB.freeze = BR.freeze; BOMB.site = null; BOMB.planter = null; BOMB.prog = 0; BOMB.who = null; BOMB.boomT = 0; BOMB.g.visible = false; BOMB.plan = Math.random() < 0.5 ? 'A' : 'B'; BOMB.planT = rand(0, 1); BOMB.pl = Math.floor(Math.random() * 4); BOMB.sus = null; tacRound();
   const me = isAtk(player); banner(SQ.round === BR.half + 1 ? 'Cambio de lado' : `Ronda ${SQ.round}`, me ? (BOMB.carrier === player ? 'Atacas · llevas la bomba: plántala en A o B' : `Atacas · la bomba la lleva ${BOMB.carrier ? BOMB.carrier.name : ''}`) : 'Defiendes · evita que planten en A o B', 2.8);
   netRound();
 }
@@ -4942,25 +4938,102 @@ function bombBoom() {
 }
 // --- cerebro táctico de los bots: qué hacer según el lado, la bomba y el momento
 BotAI.prototype.nodeIn = function (x, z, r0, r1, see) { const L = navNear(x, z, r1); let b = null, bs = 1e9; const mates = ents.filter(o => o !== this.e && o.ai && o.alive && o.team === this.e.team && o.ai.hold); if (see) _tp.set(x, 1.0, z); for (let k = 0; k < 26 && L.length; k++) { const n = L[Math.floor(Math.random() * L.length)], d = Math.hypot(n.x - x, n.z - z); if (d < r0 || d > r1 || n.y > 2.2 || !n.links.length || NP.main && !NP.main[n.i]) continue; let s = rand(0, 6); for (const o of mates) s += Math.max(0, 9 - Math.hypot(o.ai.hold.x - n.x, o.ai.hold.z - n.z)) * 1.5; if (see && !los(_tp, _mm.set(n.x, n.y + 1.4, n.z))) s += 9; if (s < bs) { bs = s; b = n; } } return b || navClosest(x, 0.3, z, 8); };
-BotAI.prototype.bomb = function (dt, see) { // devuelve { goal, use, go } : destino, si usa la bomba y si lo hace sin distraerse
-  const e = this.e, B = BOMB, mp = e.m.pos, sk = SK(), L = ents.filter(o => o.ai && o.alive && o.team === e.team), me = Math.max(0, L.indexOf(e)); this.holdU = (this.holdU || 0) - dt; if (B.phase === 'over') return null;
-  const roam = (key, x, z, r0, r1, s, a = 4, b = 7) => { if (this.bj !== key || !this.hold || this.holdU <= 0) { this.bj = key; this.hold = this.nodeIn(x, z, r0, r1, s); this.holdU = rand(a, b); } return { goal: this.hold }; };
-  const watch = (x, z) => { this.pre = tAll + 0.5; if (!see && this.hold && Math.hypot(this.hold.x - mp.x, this.hold.z - mp.z) < 2.2 && this.lastSeenT > 1.4) { this.lastSeen = (this.lastSeen || new V3()).set(x + rand(-6, 6), 1, z + rand(-4, 4)); this.lastSeenT = 0.2; } };
-  if (isAtk(e)) {
-    if (B.phase === 'planted') return roam('guard', B.pos.x, B.pos.z, 5, 17, true, 3, 6);
-    if (!B.carrier) { const n = L.slice().sort((a, b) => a.m.pos.distanceTo(B.pos) - b.m.pos.distanceTo(B.pos)); if (n[0] === e || n[1] === e && n.length > 2) { this.bj = 'pick'; return { goal: B.pos, go: !see }; } return roam('cover', B.pos.x, B.pos.z, 4, 12, true); }
-    if (B.carrier && !B.carrier.ai) { const c = B.carrier; let bd = 1e9; for (const k of ['A', 'B']) { const d = Math.hypot(ZONES[k].x - c.m.pos.x, ZONES[k].z - c.m.pos.z); if (d < bd - 6) { bd = d; if (d < 62) B.plan = k; } } }
-    const Z = ZONES[B.plan]; if (B.carrier === e) { const p = Z.pl[B.pl % Z.pl.length], n = navClosest(p[0], 0.2, p[1], 5) || { x: p[0], y: 0, z: p[1] }, d = Math.hypot(n.x - mp.x, n.z - mp.z); this.bj = 'plant'; if (canPlant(e) && (d < 1.6 || SQ.t < 14) && (!see || SQ.t < 7) && e.lastDmgT > 0.5) return { goal: n, use: true }; return { goal: n, go: SQ.t < 25 }; }
-    if (me === L.length - 1 && L.length > 2 && SQ.t > 55) { const K = B.plan === 'A' ? 'B' : 'A', O = ZONES.r[K].l; return roam('lurk' + K, O.x, O.z, 1, 10, false, 5, 9); } // uno distrae por el otro lado
-    return roam('site' + B.plan, Z.x, Z.z, 2, Z.rx, false, 3, 6);
-  }
-  // tras la plantada se juntan antes de entrar: uno por uno perderían siempre
-  const gather = () => { const c = L.filter(o => o.m.pos.distanceTo(B.pos) < 34).length; if (c >= L.length || this.lastSeenT < 0.1 && c >= 2) B.push = true; const gp = ZONES.r[B.site].g; if (d0 < 30 && !see) { const q = roam('gather', gp.x, gp.z, 0, 9, false, 9, 12); watch(B.pos.x, B.pos.z); return q; } return roam('gather', gp.x, gp.z, 0, 9, false, 9, 12); }, d0 = mp.distanceTo(B.pos);
-  if (B.phase === 'planted') { const n = L.slice().sort((a, b) => a.m.pos.distanceTo(B.pos) - b.m.pos.distanceTo(B.pos)), d = mp.distanceTo(B.pos), left = B.t - (B.who === e ? BR.defuse - B.prog : BR.defuse); if (B.who === e || (n[0] === e && (!B.who || !B.who.alive) && !ents.some(o => !o.ai && o.alive && o.team === e.team && o.using && canDefuse(o)))) { this.bj = 'defuse'; if (canDefuse(e) && (!see || left < 1.5 || B.who === e && B.prog > BR.defuse * 0.7) && e.lastDmgT > 0.35) return { goal: B.pos, use: true }; if (left > 9 && !B.push) return gather(); return { goal: B.pos, go: d < 9 && !see || left < 6 }; } if (left > 9 && !B.push) return gather(); return roam('retake', B.pos.x, B.pos.z, 3, 13, true, 2.5, 5); }
-  // antes de plantar: dos por zona y uno al centro; rotan cuando un compañero ve venir el ataque
-  if (!B.sus || tAll - B.susT > 9) { B.sus = null; const I = INTEL.get(intelKey(e)) || [], c = { A: 0, B: 0 }; for (const r of I) if (r.foe.alive && tAll - r.t < 4) for (const k of ['A', 'B']) if (Math.hypot(r.p.x - ZONES[k].x, r.p.z - ZONES[k].z) < 32) c[k] += r.foe === B.carrier && r.sure ? 2 : 1; for (const k of ['A', 'B']) if (c[k] >= 1 && (!B.sus || c[k] > c[B.sus])) { B.sus = k; B.susT = tAll; B.susN = c[k]; } }
-  const slot = ['A', 'B', 'M', 'A', 'B'][e.nid % 5]; let k = slot; if (B.sus && slot !== B.sus && (slot === 'M' || B.susN >= 2)) k = B.sus; if (k === 'M') { const r = ZONES.r, q = roam('defM', r.m.x, r.m.z, 0, 10, false, 7, 11); watch(r.mw.x, r.mw.z); return q; } const Z = ZONES[k], q = roam('def' + k, Z.x, Z.z - 2, 4, Z.rx + 1, true, 8, 13); watch(ZONES.r[k].w.x, ZONES.r[k].w.z); return q;
+// ======================= Táctica de equipo de los bots =======================
+// Cada ronda el equipo atacante elige una jugada y el defensor se reparte las entradas. Nadie acampa si es el último o si su equipo va ganando por mucho.
+const TAC = { play: 'exec', go: false, goT: 0, sm: [], first: 0, D: [0, 0], lost: {}, hunt: new Map() };
+const TAC_P = [['exec', 0.34], ['rush', 0.22], ['division', 0.2], ['finta', 0.12], ['control', 0.12]];
+const vivos = t => ents.filter(o => o.alive && o.team === t), otroS = k => k === 'A' ? 'B' : 'A';
+function tacRoutes() { // entradas de cada zona (por dónde llega cada equipo) y puntos donde reunirse antes de entrar
+  const r = ZONES.r, mid = L => { const c = L.reduce((a, p) => (a.x += p.x, a.z += p.z, a), { x: 0, z: 0 }); return { x: c.x / L.length, z: c.z / L.length }; }, T = mid(ZONES.T), C = mid(ZONES.CT);
+  const ruta = (a, b) => navPath(navClosest(a.x, 0.2, a.z, 9), navClosest(b.x, 0.2, b.z, 9), true) || [], corte = (P, Z, R) => { for (let i = P.length - 1; i >= 0; i--) if (Math.hypot(P[i].x - Z.x, P[i].z - Z.z) > R) return { x: P[i].x, z: P[i].z, y: P[i].y }; return null; };
+  for (const k of ['A', 'B']) { const Z = ZONES[k], R = Math.max(Z.rx, Z.rz), E = []; for (const [s, q] of [['d', C], ['d', r.m], ['m', ZONES[otroS(k)]], ['a', T]]) { const P = ruta(q, Z), c = corte(P, Z, R + 2); if (!c || c.y > 2.5) continue; const w = E.find(o => Math.hypot(o.x - c.x, o.z - c.z) < 7); if (w) { if (!w.s.includes(s)) w.s += s; } else E.push({ x: c.x, z: c.z, s }); } r[k].e = E;
+    const P1 = ruta(T, Z), P2 = ruta(r.m, Z); r[k].s = corte(P1, Z, R + 13) || r[k].w; r[k].s2 = corte(P2, Z, R + 11) || r[k].s; }
+}
+function tacRound() { // elige la jugada; si una zona acaba de fallar, prueba la otra
+  if (!ZONES.r.A.e) try { tacRoutes(); } catch (e) { console.warn('tac', e); for (const k of ['A', 'B']) { const q = ZONES.r[k]; q.e = [{ ...q.g, s: 'd' }, { ...q.w, s: 'a' }]; q.s = q.s2 = q.w; } }
+  let u = Math.random(), p = 'exec'; for (const [k, w] of TAC_P) { u -= w; if (u < 0) { p = k; break; } } if (S.skill < 30 && !S.nm && Math.random() < 0.6) p = 'rush'; const last = BOMB.log[BOMB.log.length - 1]; if (last && last[1] !== BOMB.atk && TAC.plan && Math.random() < 0.7) BOMB.plan = otroS(TAC.plan); TAC.plan = BOMB.plan;
+  TAC.play = p; TAC.go = false; TAC.goT = 0; TAC.sm.length = 0; TAC.rdy = 0; TAC.ask = TAC.fk = false; TAC.pick = 0; TAC.hunt.clear(); TAC.agg = Math.random() < 0.22 ? Math.floor(Math.random() * 5) : -1;
+}
+function pideHumo(team, x, z, pri = 1, life = 6) { // pide tapar un punto; lo lanza el compañero que pueda
+  if (GR.S.some(s => s.t < 9 && Math.hypot(s.c.x - x, s.c.z - z) < 6) || GR.L.some(g => g.kind === 'smoke' && g.to && Math.hypot(g.to.x - x, g.to.z - z) < 6)) return; const q = TAC.sm.find(s => s.team === team && Math.hypot(s.x - x, s.z - z) < 5); if (q) { q.t = tAll + life; q.pri = Math.max(q.pri, pri); return; } TAC.sm.push({ team, x, z, pri, t: tAll + life });
+}
+const _tg = { pos: new V3(), vel: new V3(), kind: 'x', hit: 0 };
+function caeEn(p, v, x, z) { // simula el lanzamiento: ¿a qué distancia del punto termina?
+  _tg.pos.copy(p); _tg.vel.copy(v); _tg.hit = 0; for (let i = 0; i < 110; i++) if (grenStep(_tg, 1 / 45, false)) break; return Math.hypot(_tg.pos.x - x, _tg.pos.z - z) + Math.max(0, _tg.pos.y - 2) * 2;
+}
+BotAI.prototype.lanza = function (kind, x, y, z, tol = 3.6) { // prueba varios arcos y solo lanza si de verdad llega
+  const e = this.e, mp = e.m.pos, d = Math.hypot(x - mp.x, z - mp.z); let best = null, bd = tol; for (const v of d < 8 ? [6, 9] : [9, 12, 15, 19]) { const q = lob(e, x, y, z, v); if (q.y > 17 || q.length() > 27) continue; _gr2.set(mp.x, mp.y + 1.5, mp.z); const c = caeEn(_gr2, q, x, z); if (c < bd) { bd = c; best = q; if (c < 1.6) break; } }
+  if (!best) return false; e.m.yaw = Math.atan2(best.x, best.z); if (!throwGren(e, kind, best)) return false; const g = GR.L[GR.L.length - 1]; if (g) g.to = { x, z }; this.grT = rand(1.5, 3.5); return true;
 };
+BotAI.prototype.nades = function (dt, see) {
+  const e = this.e, mp = e.m.pos, sk = SK(); this.grT = (this.grT ?? rand(1, 4)) - dt; if (this.grT > 0 || !e.gren || e.throwCd > 0 || this.climb || this.leap || e.using || e.blindT > 0.3 || MODE === 'gungame') return; this.grT = 0.3 + Math.random() * 0.15; const T = this.target;
+  if (MODE === 'bomb') { if (BOMB.freeze > 0 || BOMB.phase === 'over') return;
+    if (e.gren.smoke > 0 && !(see && T && T.m.pos.distanceTo(mp) < 11)) { TAC.sm = TAC.sm.filter(s => s.t > tAll); const Q = TAC.sm.filter(s => s.team === e.team).sort((a, b) => b.pri - a.pri); for (const s of Q) { const d = Math.hypot(s.x - mp.x, s.z - mp.z); if (d < 1.5 && s.pri > 2 ? !this.lanza('smoke', mp.x + 0.6, 0.3, mp.z + 0.6, 4) : d < 3.5 && s.pri <= 2 || d > 36 || !this.lanza('smoke', s.x, 0.3, s.z)) continue; TAC.sm.splice(TAC.sm.indexOf(s), 1); return; } }
+    if (e.gren.flash > 0 && this.ciega && !see) { const c = this.ciega; this.ciega = null; const d = Math.hypot(c.x - mp.x, c.z - mp.z); if (d > 8 && d < 27 && this.lanza('flash', c.x, 2.2, c.z, 7)) return; } }
+  if (e.gren.smoke > 0 && see && T) { const t = T.m.pos, d = t.distanceTo(mp), W = WEAPONS[T.weapon]; if (d > 11 && (e.hp < 45 && Math.random() < 0.35 * sk || W.id === 'sniper' && d > 22 && WEAPONS[e.weapon].id !== 'sniper' && Math.random() < 0.22 * sk || ONELIFE() && vivos(T.team).length > 1 && vivos(e.team).length === 1 && Math.random() < 0.15) && this.lanza('smoke', lerp(mp.x, t.x, 0.45), mp.y, lerp(mp.z, t.z, 0.45), 5)) return; } // corta la vista a un francotirador o a varios rivales
+  if (e.gren.flash > 0 && !see && this.lastSeen && this.lastSeenT > 0.4 && this.lastSeenT < 4 && Math.random() < 0.15 + 0.4 * sk) { const d = this.lastSeen.distanceTo(mp); if (d > 7 && d < 24 && Math.abs(this.lastSeen.y - mp.y) < 4) this.lanza('flash', this.lastSeen.x, this.lastSeen.y + 1.6, this.lastSeen.z, 6); }
+};
+// ---- cacería: sin pistas, el equipo va cerrando sobre el rival en vez de esperar escondido
+BotAI.prototype.caza = function (par) {
+  const e = this.e, mp = e.m.pos, F = ents.filter(o => o.alive && isEnemy(e, o)); if (!F.length) return null; const inf = intel(e, 5); if (inf) { this.bj = 'caza'; return null; } // hay pista fresca: la sigue con su plan normal
+  let H = TAC.hunt.get(e.team); if (!H || !H.f.alive || tAll > H.t) { const f = F.sort((a, b) => a.m.pos.distanceTo(mp) - b.m.pos.distanceTo(mp))[0], er = 11, n = navClosest(f.m.pos.x + rand(-er, er), Math.min(2, f.m.pos.y), f.m.pos.z + rand(-er, er), 9) || navClosest(f.m.pos.x, f.m.pos.y, f.m.pos.z, 12); if (!n) return null; TAC.hunt.set(e.team, H = { f, n, t: tAll + rand(6, 9), i: (H ? H.i : 0) + 1 }); }
+  if (this.hi !== H || !this.hold || Math.hypot(this.hold.x - mp.x, this.hold.z - mp.z) < 2) { const first = this.hi !== H, a = (par || 0) * 2.1 + (first ? 0 : rand(-1.5, 1.5)), r = first && !par ? 0 : rand(5, 10); this.hi = H; this.hold = navClosest(H.n.x + Math.sin(a) * r, H.n.y, H.n.z + Math.cos(a) * r, 7) || H.n; this.holdU = 9; } this.bj = 'caza'; return { goal: this.hold };
+};
+BotAI.prototype.bomb = function (dt, see) { // devuelve { goal, use, go } : destino, si usa la bomba y si lo hace sin distraerse
+  const e = this.e, B = BOMB, mp = e.m.pos; if (B.phase === 'over') return null; if (!ZONES.r.A.e) tacRound();
+  const L = ents.filter(o => o.ai && o.alive && o.team === e.team), me = Math.max(0, L.indexOf(e)), n = vivos(e.team).length, F = ents.filter(o => o.alive && isEnemy(e, o)).length, r = ZONES.r, pasado = BR.round - SQ.t; this.holdU = (this.holdU || 0) - dt;
+  const roam = (key, x, z, r0, r1, s, a = 4, b = 7) => { if (this.bj !== key || !this.hold || this.holdU <= 0) { this.bj = key; this.hold = this.nodeIn(x, z, r0, r1, s); this.holdU = rand(a, b); } return { goal: this.hold }; };
+  const watch = (x, z) => { this.pre = tAll + 0.5; if (!see && this.hold && Math.hypot(this.hold.x - mp.x, this.hold.z - mp.z) < 2.2 && this.lastSeenT > 1.4) { this.lastSeen = (this.lastSeen || new V3()).set(x + rand(-3, 3), 1, z + rand(-3, 3)); this.lastSeenT = 0.2; } };
+  const puerta = (k, s) => { const E = r[k].e.filter(q => [...s].some(c => q.s.includes(c))); return E.length ? E : r[k].e.length ? r[k].e : [r[k].g]; }; // entradas de un lado: a = atacantes, d = defensores, m = desde la otra zona
+  const cubre = (k, s, off = 0) => { const E = puerta(k, s), q = E[(me + off) % E.length]; watch(q.x, q.z); }; // cada uno vigila una entrada distinta
+  if (isAtk(e)) {
+    if (B.phase === 'planted') { if (F === 0) return null; const q = B.who; if (q && !isAtk(q)) { this.bj = 'corta'; this.hold = null; return { goal: B.pos, go: !see }; } // alguien desactiva: todos encima
+      const o = roam('guard', B.pos.x, B.pos.z, 5, 16, true, 3, 6); cubre(B.site, 'dm'); if (B.t < 22 && me === 0) { const g = puerta(B.site, 'd')[0]; pideHumo(e.team, g.x, g.z, 1, 4); } return o; }
+    if (!B.carrier) { const N = L.slice().sort((a, b) => a.m.pos.distanceTo(B.pos) - b.m.pos.distanceTo(B.pos)); if (N[0] === e || N[1] === e && N.length > 2) { this.bj = 'pick'; if (F > 0 && mp.distanceTo(B.pos) < 16 && mp.distanceTo(B.pos) > 5 && N[0] === e) pideHumo(e.team, B.pos.x, B.pos.z, 2, 1); return { goal: B.pos, go: !see || SQ.t < 25 }; } return roam('cover', B.pos.x, B.pos.z, 4, 12, true); }
+    const H = !B.carrier.ai; if (H) { const c = B.carrier; let bd = 1e9; for (const k of ['A', 'B']) { const d = Math.hypot(ZONES[k].x - c.m.pos.x, ZONES[k].z - c.m.pos.z); if (d < bd - 6) { bd = d; if (d < 62) B.plan = k; } } if (bd < 27) TAC.go = true; } // si la bomba la llevas tú, el equipo te sigue
+    if (F === 1 && n > 2 && SQ.t > 40 && B.carrier !== e && me % 2) return this.caza(me); // queda uno: la mitad lo busca, la otra escolta la bomba
+    const k0 = B.plan, play = n === 1 ? 'solo' : TAC.play, Z = ZONES[k0], lurk = n > 3 && (play === 'finta' ? me < 2 : play !== 'rush' && me === L.length - 1) && B.carrier !== e;
+    if (!TAC.go) { if (play === 'rush' || play === 'solo' || SQ.t < 52) TAC.go = true; else if (play === 'control' && pasado < 17) { if (B.carrier !== e) { const P = [r.mw, r.A.s, r.B.s, r.m][me % 4], o = roam('ctl' + me, P.x, P.z, 0, 7, false, 6, 9); watch(r.m.x, r.m.z); return o; } return roam('ctlB', r.mw.x, r.mw.z, 0, 8, false, 9, 12); }
+      if (!TAC.go && !(play === 'control' && pasado < 17)) { if (play === 'control' && !TAC.pick) { TAC.pick = SQ.round; const I = INTEL.get(intelKey(e)) || [], c = { A: 0, B: 0 }; for (const q of I) if (q.foe.alive && tAll - q.t < 14) for (const k of ['A', 'B']) if (Math.hypot(q.p.x - ZONES[k].x, q.p.z - ZONES[k].z) < 30) c[k]++; if (c.A !== c.B) B.plan = c.A < c.B ? 'A' : 'B'; }
+        const G = L.filter(o => !o.ai.lk), st = o => play === 'division' && L.indexOf(o) % 2 && B.carrier !== o ? r[k0].s2 : r[k0].s, listos = G.filter(o => { const q = st(o); return Math.hypot(q.x - o.m.pos.x, q.z - o.m.pos.z) < 11; }).length; this.lk = lurk; if (listos >= Math.max(1, G.length - 1) && !TAC.rdy) TAC.rdy = tAll; if (TAC.rdy && tAll - TAC.rdy > (play === 'finta' ? 5 : 1.6) || pasado > 30) TAC.go = true;
+        if (TAC.go) { TAC.goT = tAll; } else if (!lurk) { const q = st(e), o = roam('junta' + k0, q.x, q.z, 0, 7, false, 8, 11); if (me === G.length - 1) watch(r.mw.x, r.mw.z); else watch(Z.x, Z.z); return o; } } }
+    if (TAC.go && !TAC.goT) TAC.goT = tAll; const d0 = Math.hypot(Z.x - mp.x, Z.z - mp.z), tg = tAll - TAC.goT;
+    if (TAC.go && !TAC.ask && d0 < 38) { TAC.ask = true; const E = puerta(k0, 'd'); E.slice(0, play === 'rush' || n < 4 ? 1 : 2).forEach((q, i) => pideHumo(e.team, q.x, q.z, 2 - i, 9)); } // humos en las calles por donde vendrán los defensores
+    if (lurk && SQ.t > 38) { const K = otroS(k0), O = TAC.go && play !== 'finta' ? r.m : r[K].s; if (play === 'finta' && !TAC.fk && Math.hypot(O.x - mp.x, O.z - mp.z) < 14) { TAC.fk = true; const g = puerta(K, 'da')[0]; pideHumo(e.team, g.x, g.z, 2, 8); this.ciega = ZONES[K]; } const o = roam('lurk' + K + (TAC.go ? 1 : 0), O.x, O.z, 0, 9, false, 5, 9); watch(ZONES[K].x, ZONES[K].z); return o; } // uno o dos engañan por el otro lado
+    if (B.carrier === e) { const p = Z.pl[B.pl % Z.pl.length], g = navClosest(p[0], 0.2, p[1], 5) || { x: p[0], y: 0, z: p[1] }, d = Math.hypot(g.x - mp.x, g.z - mp.z); this.bj = 'plant';
+      const E = puerta(k0, 'dm'), q = E.slice().sort((a, b) => Math.hypot(a.x - g.x, a.z - g.z) - Math.hypot(b.x - g.x, b.z - g.z))[0]; if (d < 15 && F > 0 && !this.hp0) { this.hp0 = tAll; pideHumo(e.team, q.x, q.z, 3, 5); } const hay = GR.S.some(s => s.on && Math.hypot(s.c.x - q.x, s.c.z - q.z) < 9 || s.on && Math.hypot(s.c.x - g.x, s.c.z - g.z) < 7), espera = this.hp0 && !hay && F > 0 && SQ.t > 16 && tAll - this.hp0 < 4.2 && ents.some(o => o.ai && o.alive && o.team === e.team && o.gren && o.gren.smoke > 0 || false) ; // espera el humo antes de plantar
+      if (n > 2 && !H && tg < (play === 'rush' ? 0.6 : 2.2) && SQ.t > 30 && d > 12) return roam('junta' + k0, r[k0].s.x, r[k0].s.z, 0, 7, false, 8, 11); // entra detrás de los primeros
+      if (canPlant(e) && (d < 1.6 || SQ.t < 14) && (!see || SQ.t < 7) && e.lastDmgT > 0.5) { if (espera) { if (e.gren.smoke > 0 && tAll - this.hp0 > 1.5) pideHumo(e.team, mp.x, mp.z, 3, 2); return { goal: g, go: true }; } return { goal: g, use: true }; } return { goal: g, go: SQ.t < 25 || play === 'solo' && !see }; }
+    if (TAC.go && !this.fl && d0 < 26 && d0 > 9 && me < 2) { this.fl = true; this.ciega = { x: Z.x, z: Z.z }; } this.hop = TAC.go && d0 > 9 && (play === 'rush' || tg < 9);
+    const o = roam('site' + k0 + (TAC.go ? 1 : 0), Z.x, Z.z, 2, Z.rx, false, 3, 6); cubre(k0, 'dm'); return o; }
+  // ---- defensores
+  const d0 = mp.distanceTo(B.pos), humano = ents.some(o => !o.ai && o.alive && o.team === e.team && o.using && canDefuse(o));
+  if (B.phase === 'planted') { const N = L.slice().sort((a, b) => a.m.pos.distanceTo(B.pos) - b.m.pos.distanceTo(B.pos)), left = B.t - (B.who === e ? BR.defuse - B.prog : BR.defuse); if (F === 0 || n === 1 || left < 12) B.push = true; // sin rivales vivos, o siendo el último, no hay nada que esperar
+    if (B.who === e || N[0] === e && (!B.who || !B.who.alive) && !humano) { this.bj = 'defuse'; if (F > 0 && d0 < 9 && !this.ht && !GR.S.some(s => s.t < 8 && Math.hypot(s.c.x - B.pos.x, s.c.z - B.pos.z) < 6)) { this.ht = true; pideHumo(e.team, B.pos.x, B.pos.z, 3, 4); } if (canDefuse(e) && (F === 0 || !see || left < 1.5 || B.who === e && B.prog > BR.defuse * 0.7) && (F === 0 || e.lastDmgT > 0.35)) return { goal: B.pos, use: true }; if (B.push) return { goal: B.pos, go: F === 0 || d0 < 9 && !see || left < 6 }; }
+    if (!B.push) { const c = L.filter(o => o.m.pos.distanceTo(B.pos) < 34).length; if (c >= L.length || c >= F + 1 || this.lastSeenT < 0.1 && c >= 2) { B.push = true; pideHumo(e.team, B.pos.x, B.pos.z, 2, 4); } const gp = r[B.site].g, q = roam('gather', gp.x, gp.z, 0, 9, false, 9, 12); if (d0 < 30 && !see) watch(B.pos.x, B.pos.z); return q; }
+    if (!this.fl && d0 < 25 && d0 > 9 && F > 0) { this.fl = true; this.ciega = { x: B.pos.x, z: B.pos.z }; } this.hop = d0 > 12; if (B.who && B.who !== e || humano) { const q = roam('tapa', B.pos.x, B.pos.z, 3, 10, true, 2.5, 4); cubre(B.site, 'adm'); return q; } return roam('retake', B.pos.x, B.pos.z, 3, 11, true, 2, 4); }
+  if (!B.sus || tAll - B.susT > 9) { B.sus = null; B.sus0 = tAll; const I = INTEL.get(intelKey(e)) || [], c = { A: 0, B: 0 }; for (const q of I) if (q.foe.alive && tAll - q.t < 4) for (const k of ['A', 'B']) if (Math.hypot(q.p.x - ZONES[k].x, q.p.z - ZONES[k].z) < 32) c[k] += q.foe === B.carrier && q.sure ? 2 : 1; for (const k of ['A', 'B']) if (c[k] >= 1 && (!B.sus || c[k] > c[B.sus])) { B.sus = k; B.susT = tAll; B.susN = c[k]; } if (B.sus && B.susN >= 2) { const q = puerta(B.sus, 'a')[0]; pideHumo(e.team, q.x, q.z, 1, 3); } } // ven venir a varios: humo en la entrada para frenarlos
+  if (!B.carrier && B.g.visible && (me === 0 || n <= 2)) { const q = roam('cuida', B.pos.x, B.pos.z, 5, 14, true, 3, 5); watch(B.pos.x, B.pos.z); return q; } // la bomba está en el suelo: irán por ella
+  if (n === 1 && pasado > 6 || F === 1 && me % 2 === 0 || F <= n - 3 && me % 2 === 0) return this.caza(n === 1 ? 0 : me); // último en pie o con ventaja: sale a buscar
+  const slot = ['A', 'B', 'M', 'A', 'B'][e.nid % 5]; let k = slot; if (B.sus && slot !== B.sus && (slot === 'M' || B.susN >= 2 || tAll - B.susT > 2.5)) k = B.sus; if (n <= 2 && !B.sus) k = ['A', 'B'][(me + Math.floor(pasado / 16)) % 2];
+  if (k === 'M') { const q = roam('defM', r.m.x, r.m.z, 0, 10, false, 7, 11); watch(r.mw.x, r.mw.z); return q; } if (TAC.agg === e.nid % 5 && pasado < 14) { const q = roam('sale' + k, r[k].l.x, r[k].l.z, 0, 6, false, 8, 12); watch(r[k].w.x, r[k].w.z); return q; } // a veces uno sale a buscar información y regresa
+  const Z = ZONES[k], q = roam('def' + k, Z.x, Z.z - 2, 4, Z.rx + 1, true, 6, 10); cubre(k, 'am', e.nid); return q;
+};
+// ---- movimiento en grupo: cuidar la espalda, avanzar a saltos y no quedarse escondido
+BotAI.prototype.equipo = function (dt, see, inp) {
+  const e = this.e, m = e.m, mp = m.pos; this.bkT = (this.bkT ?? rand(2, 4)) - dt; this.look = (this.look || 0) - dt;
+  if (this.bkT <= 0) { this.bkT = rand(2.6, 4.6); if (!see && this.lastSeenT > 1.2 && !e.using) { let cerca = 0, atras = 0; const ux = m.hs() > 2 ? m.vel.x / m.hs() : Math.sin(m.yaw), uz = m.hs() > 2 ? m.vel.z / m.hs() : Math.cos(m.yaw); for (const o of ents) if (o !== e && o.alive && o.team === e.team) { const x = o.m.pos.x - mp.x, z = o.m.pos.z - mp.z; if (Math.hypot(x, z) > 20) continue; cerca++; if (x * ux + z * uz < -2) atras++; } if (cerca && !atras || !cerca && Math.random() < 0.5) { this.look = rand(0.55, 0.9); this.lookY = Math.atan2(-ux, -uz) + rand(-0.5, 0.5); this.espalda = (this.espalda || 0) + 1; } } } // el último de la fila mira atrás de vez en cuando
+  if (see) this.look = 0;
+  this.hopT = (this.hopT || 0) - dt; if (this.hop && !see && m.grounded && m.hs() > 6 && !this.climb && !this.leap && SK() > 0.35) { const l = Math.hypot(inp.wx, inp.wz) || 1, x = inp.wx / l, z = inp.wz / l; if (this.open(x, z, 6)) { inp.jump = true; if (this.hopT <= 0) { this.hopT = 0.7; this.hopS = -(this.hopS || 1); } inp.slideHeld = false; } } // saltos encadenados en zigzag al entrar
+  if (this.hop && !m.grounded && !see && this.hopS && this.open(inp.wx - inp.wz * this.hopS * 0.3, inp.wz + inp.wx * this.hopS * 0.3, 4)) { const x = inp.wx, z = inp.wz; inp.wx = x - z * this.hopS * 0.3; inp.wz = z + x * this.hopS * 0.3; }
+  // vigilante: si lleva demasiado en el mismo sitio sin ver a nadie, cambia de plan
+  this.qp = this.qp || new V3(1e9, 0, 0); if (see || e.using || this.qp.distanceTo(mp) > 3) { this.qp.copy(mp); this.qt = tAll; this.qn = see || e.using ? 0 : this.qn || 0; } const F = ents.filter(o => o.alive && isEnemy(e, o)).length, n = vivos(e.team).length, lim = n === 1 || F === 1 || MODE === 'squad' ? 4 : MODE === 'bomb' ? 13 : 6;
+  if (tAll - this.qt > lim && !(MODE === 'bomb' && BOMB.freeze > 0)) { this.qt = tAll; this.qn = (this.qn || 0) + 1; this.hold = this.goal = this.post = this.path = this.cover = this.pk = null; this.holdU = this.huntT = this.roleT = this.repathT = this.nextPath = 0; this.hi = null; if (this.qn >= 2) { for (let k = 0; k < 12; k++) { const a = Math.random() * 6.283, x = Math.sin(a), z = Math.cos(a); if (this.open(x, z, 2)) { this.fx = x; this.fz = z; this.freeT = 0.9; break; } } if (m.grounded) inp.jump = true; } if (this.qn >= 4 && e.vis === false) { const q = navNear(mp.x, mp.z, 14).filter(o => o.links.length && (!NP.main || NP.main[o.i]) && o.y < mp.y + 1); if (q.length) { const o = rpick(q); mp.set(o.x, o.y + 0.02, o.z); } this.qn = 0; } }
+  return inp;
+};
+function relevo(t, a) { // cae un compañero: los cercanos saben de dónde vino y salen a vengarlo
+  if (!TM() || a === t) return; for (const o of ents) { if (!o.ai || !o.alive || o.team !== t.team) continue; const d = o.m.pos.distanceTo(t.m.pos); if (d > 30) continue; const er = 1 + d * 0.12; report(o, _bv.set(a.m.pos.x + rand(-er, er), a.m.pos.y, a.m.pos.z + rand(-er, er)), a, false); const q = o.ai; if (q.vis || o.using) continue; q.roleT = 0; q.post = null; q.pushes = 2; q.scan = Math.min(q.scan, 0.1); q.look = 0; if (d < 20 && a.alive) { q.force = a; q.forceT = tAll + 1.1; q.holdT = tAll; q.lastSeen = (q.lastSeen || new V3()).copy(_bv); q.lastSeenT = 0; } }
+}
 // --- marcadores en pantalla
 const BMK = {}; for (const k of ['A', 'B', 'X']) { const d = document.createElement('div'); d.className = 'bmk ' + (k === 'X' ? 'x' : ''); d.innerHTML = `<b>${k === 'X' ? '✱' : k}</b><i></i>`; $('hud').appendChild(d); BMK[k] = d; }
 const _bk = new V3();
