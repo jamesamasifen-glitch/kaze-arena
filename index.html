@@ -205,7 +205,7 @@
   <div id="feed"></div><div id="modebox" class="hidden"></div><div id="banner"></div>
   <div id="style"><div id="styleRank">D</div><div id="styleBar"><div id="styleFill"></div></div><div id="stylePops"></div></div>
   <div id="equip"></div>
-  <div id="perf"><span id="fps">--</span> FPS · <span id="ms">--</span> ms <span style="opacity:.55">· v50</span></div>
+  <div id="perf"><span id="fps">--</span> FPS · <span id="ms">--</span> ms <span style="opacity:.55">· v51</span></div>
   <div id="movestate"></div>
   <div id="speedo">0 <small>m/s</small></div>
   <div id="hpbox"><div id="hpbar"><div id="hpfill"></div></div><span id="hpnum">100</span></div>
@@ -2850,6 +2850,23 @@ function fitBody(vrm) {
   out.sh = ['leftUpperArm', 'rightUpperArm'].map(rel); out.el = ['leftLowerArm', 'rightLowerArm'].map(rel); out.neck = rel('neck'); out.head = rel('head'); out.hips = hips;
   return out;
 }
+// física ligera: se queda la falda y, si el pelo es una sola cola, esa cola. Todo lo demás (ropa, adornos, colas, mechones, pecho) queda fijo
+const FIS_MAX = 84;
+function fisicaLigera(vrm) {
+  const M = vrm.springBoneManager; if (!M) return; const H = vrm.humanoid, sc = vrm.scene, raw = n => H.getRawBoneNode(n), J = [...M.joints], por = new Map(); if (!J.length) return; sc.updateMatrixWorld(true);
+  for (const j of J) { if (por.has(j.bone)) M.deleteJoint(j); else por.set(j.bone, j); } // algunos modelos repiten el mismo hueso muchas veces
+  const hum = new Map(); for (const n in H.humanBones) { const b = raw(n); if (b) hum.set(b, n); } const P = o => o.getWorldPosition(new V3()), head = raw('head'), hips = raw('hips'), yh = hips ? P(hips).y : 1, yk = raw('leftLowerLeg') ? P(raw('leftLowerLeg')).y : yh * 0.5;
+  const base = b => { let p = b.parent; while (p && !hum.has(p)) p = p.parent; return p ? hum.get(p) : ''; }, raiz = b => { let r = b; while (r.parent && por.has(r.parent)) r = r.parent; return r; }, cad = new Map(); for (const [b, j] of por) { const r = raiz(b); if (!cad.has(r)) cad.set(r, []); cad.get(r).push(j); }
+  const nom = b => { let s = ''; for (let p = b, k = 0; p && k < 4 && !hum.has(p); p = p.parent, k++) s += ' ' + p.name; return s.toLowerCase(); }, largo = L => { let m = 0; const a = P(L[0].bone); for (const j of L) for (const q of j.bone.children.length ? j.bone.children : [j.bone]) m = Math.max(m, a.distanceTo(P(q))); return m; };
+  const C = [...cad].map(([r, L]) => ({ r, L, b: base(r), n: nom(r), l: largo(L), p: P(r) })), falda = [], pelo = [];
+  const noF = /tail|cola|しっぽ|尻尾|尾|breast|bust|butt|胸|尻|hair|髪|ribbon|リボン|belt|ベルト|weapon|sleeve|袖|ear|耳/, siF = /skirt|falda|スカート|裙|hakama|袴|dress|ワンピ|裾/;
+  for (const c of C) { if (c.b === 'head' || c.b === 'neck' || /hair|髪|ponytail/.test(c.n) && !/^(left|right)|hips|spine/.test(c.b)) { pelo.push(c); continue; } if (siF.test(c.n) && !/tail/.test(c.n)) falda.push(c); }
+  const G = {}; if (!falda.length) { const X = C.filter(c => /^(hips|spine|leftUpperLeg|rightUpperLeg)$/.test(c.b) && !noF.test(c.n) && c.p.y < yh + 0.25 && c.p.y > yk && c.l > 0.1), A = new Set(X.map(c => Math.floor((Math.atan2(c.p.x - (hips ? P(hips).x : 0), c.p.z - (hips ? P(hips).z : 0)) + Math.PI) / 1.0473))); if (X.length >= 5 && A.size >= 4) falda.push(...X); } // sin nombre claro: un anillo de cadenas alrededor de la cadera es una falda
+  const ok = new Set(); let nF = 0; const prof = j => { let k = 0; for (let b = j.bone; b.parent && por.has(b.parent); b = b.parent) k++; return k; }, FJ = falda.flatMap(c => c.L).sort((a, b) => prof(a) - prof(b)); for (const j of FJ) if (nF < FIS_MAX) { ok.add(j); nF++; }
+  const LG = pelo.filter(c => c.l > 0.17 && !/front|bang|fringe|前|side|横|ahoge|アホ/.test(c.n)).sort((a, b) => b.l - a.l), fuerte = LG.filter(c => c.l > LG[0].l * 0.6); let nP = 0; if (fuerte.length === 1 && fuerte[0].L.length <= 12 && nF + fuerte[0].L.length <= FIS_MAX + 8) for (const j of fuerte[0].L) { ok.add(j); nP++; } // una sola cola y ligera: se mueve
+  for (const j of por.values()) if (!ok.has(j)) M.deleteJoint(j);
+  vrm.userData = vrm.userData || {}; vrm.userData.fis = { antes: J.length, falda: nF, cola: nP };
+}
 function fitHair(vrm, model) { // el cabello choca con cápsulas ajustadas a la espalda, pecho, hombros, cuello y brazos (antes: esferas pequeñas que dejaban pasar mechones)
   const M = vrm.springBoneManager, F = model.fit; if (!M || !F) return; const H = vrm.humanoid, sc = vrm.scene, raw = n => H.getRawBoneNode(n), head = raw('head'); if (!head) return; sc.updateMatrixWorld(true);
   const cols = [], cap = (bn, a, b, r) => { const bone = raw(bn); if (!bone) return; const L = p => bone.worldToLocal(sc.localToWorld(p.clone().add(F.hips))), c = new VRMSpringBoneCollider(new VRMSpringBoneColliderShapeCapsule({ offset: L(a), tail: L(b), radius: r * model.scale })); bone.add(c); cols.push(c); };
@@ -2870,6 +2887,7 @@ class CharacterVRM {
     this.lean = new THREE.Group(); this.lean.rotation.order = 'YXZ'; this.lean.position.y = 0.95; this.root.add(this.lean);
     this.holder = new THREE.Group(); this.holder.position.y = -0.95; this.holder.scale.setScalar(model.scale); this.lean.add(this.holder);
     this.holder.add(vrm.scene);
+    try { fisicaLigera(vrm); } catch (e) { console.warn('fisica', e); }
     try { fitHair(vrm, model); } catch (e) { console.warn('hair', e); }
     this.outlineMats = [];
     vrm.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; for (const m of [].concat(o.material)) if (m.isOutline) { this.outlineMats.push(m); allOutlineMats.add(m); m.visible = GFX.outlines; } } });
@@ -4588,7 +4606,7 @@ class BotAI {
     return best;
   }
   listen() { // disparos y pasos cercanos: posición aproximada, peor cuanto más lejos. Caminar o ir agachado no hace ruido
-    const e = this.e, mp = e.m.pos; for (const nz of NOISE) { if (tAll - nz.t > 0.35 || !isEnemy(e, nz.e) || nz.heard === tAll) continue; const d = nz.p.distanceTo(mp); if (d > nz.r) continue; const er = 1 + d * 0.16; report(e, _bv.set(nz.p.x + rand(-er, er), nz.p.y, nz.p.z + rand(-er, er)), nz.e, false); }
+    const e = this.e, mp = e.m.pos; for (const nz of NOISE) { if (tAll - nz.t > 0.35 || !isEnemy(e, nz.e) || nz.heard === tAll) continue; const d = nz.p.distanceTo(mp); if (d > nz.r) continue; const er = 1 + d * 0.16; report(e, _bv.set(nz.p.x + rand(-er, er), nz.p.y, nz.p.z + rand(-er, er)), nz.e, false); if (nz.r >= 30 && !this.vis && nz.e.alive && !(this.zT > tAll) && Math.abs(wrapA(Math.atan2(mp.x - nz.p.x, mp.z - nz.p.z) - nz.e.m.yaw)) < 0.05 + 1.6 / Math.max(3, d) && losW(_gr2.set(nz.p.x, nz.p.y + 1.5, nz.p.z), _gr1.set(mp.x, mp.y + 1.3, mp.z))) { this.zT = tAll + lerp(0.9, 0.35, SK()); this.fuego = tAll + 0.9; if (Math.random() < 0.3 + 0.7 * SK()) { this.force = nz.e; this.forceT = tAll + 1; this.holdT = tAll + lerp(0.25, 0.04, clamp(SK(), 0, 1)); this.look = 0; this.lastSeen = (this.lastSeen || new V3()).copy(_bv); this.lastSeenT = 0; } } } // le pasan balas cerca: se gira hacia el disparo
   }
   hitFrom(a, d) { // le acaban de dar: decide según quién, desde dónde y cómo está
     const e = this.e, mp = e.m.pos, sk = SK(), f = a.m.pos, dist = f.distanceTo(mp), er = 0.6 + dist * lerp(0.14, 0.06, sk); if (!a.alive) return;
@@ -4625,7 +4643,7 @@ class BotAI {
     if (K) {
       K.life -= dt; K.t -= dt; const f = K.foe, df = f.m.pos.distanceTo(mp), to = q => { const x = q.x - mp.x, z = q.z - mp.z; return [x, z, Math.hypot(x, z)]; }; if (!f.alive || K.life < 0 || W.melee || see && (df < 4.5 || T !== f) || see && f.hp < 24 && e.hp > 30 || this.climb || Math.abs(mp.y - K.y) > 1.4) return end(rand(0.6, 1.4));
       if (K.ph === 'back') { const q = to(K.hide); if (q[2] < 0.5 || !see && K.t < 0.35) { K.ph = 'in'; K.n++; if (K.n >= K.max) return end(rand(1.6, 3)); if (e.ammo < W.mag * 0.5) reload(e); K.t = rand(lerp(0.8, 0.16, sk), lerp(1.3, 0.48, sk)); } else if (K.t < -0.4) return end(0.8); else { if (K.dash) { K.dash = false; inp.dash = true; } return q; } }
-      if (K.ph === 'in') { if (e.reloadT > 0) K.t = Math.max(K.t, 0.05); if (see) { K.ph = 'out'; K.ex = 0; K.t = 0.8; } else if (K.t > 0) return [0, 0, 0]; else { K.ph = 'out'; K.t = 1; K.ex = 0; if (Math.random() < 0.4) inp.jump = true; } }
+      if (K.ph === 'in') { if (e.lastDmgT < 0.1 && !see) { this.fuego = tAll + 1.2; return end(1); } if (e.reloadT > 0) K.t = Math.max(K.t, 0.05); if (see) { K.ph = 'out'; K.ex = 0; K.t = 0.8; } else if (K.t > 0) { const a = Math.atan2(f.m.pos.x - mp.x, f.m.pos.z - mp.z) + 1.5708, s = Math.sin(tAll * 9) > 0 ? 1 : -1, x = Math.sin(a) * s, z = Math.cos(a) * s; return this.open(x, z, 0.5) && !los(_tp.set(f.m.pos.x, f.m.pos.y + 1.5, f.m.pos.z), _mm.set(mp.x + x * 0.5, mp.y + 1.4, mp.z + z * 0.5)) ? [x * 0.4, z * 0.4, 0.4] : [0, 0, 0]; } else { K.ph = 'out'; K.t = 1; K.ex = 0; if (Math.random() < 0.4) inp.jump = true; } }
       if (see) { K.ex += dt; if (K.ex > K.dur && this.react <= 0 || e.lastDmgT < 0.08 && K.ex > 0.12 || W.semi && e.sinceShot < 0.06 && W.id !== 'magnum') { K.ph = 'back'; K.t = 0.8; K.dash = Math.random() < 0.3; return to(K.hide); } const ux = (f.m.pos.x - mp.x) / df, uz = (f.m.pos.z - mp.z) / df; return [-uz * K.sd, ux * K.sd, 1]; }
       const q = to(K.out); if (K.t < 0 || q[2] < 0.35) return end(0.4); return q; // ya no está: a buscarlo
     }
@@ -4678,7 +4696,7 @@ class BotAI {
   think0(dt) {
     const e = this.e, m = e.m, mp = m.pos, sk = SK(); let W = WEAPONS[e.weapon];
     const inp = { wx: 0, wz: 0, jump: false, dash: false, slide: false, slideHeld: false, crouch: false, run: true, fire: false };
-    const forced = this.force && tAll < this.forceT && this.force.alive, REACT = lerp(0.42, 0.17, sk) * (MODE === 'bomb' && tAll < (this.pre || 0) ? 0.55 : 1) * (forced && this.force === this.target ? 0.75 : 1), TURN = lerp(5.5, 14, sk) * (forced ? 1.45 : 1), ERR = Math.max(0.006, lerp(0.07, 0.013, sk)), CONE = lerp(0.07, 0.034, sk) * (W.semi ? 0.7 : 1), HEAD = lerp(0.06, 0.34, sk), SEE = Math.min(W.range * 2.2 + 24, lerp(50, 95, sk), isHor() ? 44 : 999);
+    const forced = this.force && tAll < this.forceT && this.force.alive, REACT = lerp(0.42, 0.17, sk) * (MODE === 'bomb' && tAll < (this.pre || 0) ? 0.55 : 1) * (forced && this.force === this.target ? 0.75 : 1), TURN = lerp(5.5, 17, sk) * (forced ? 1.45 : 1), ERR = Math.max(0.006, lerp(0.07, 0.013, sk)), CONE = lerp(0.07, 0.034, sk) * (W.semi ? 0.7 : 1), HEAD = lerp(0.06, 0.34, sk), SEE = Math.min(W.range * 2.2 + 24, lerp(50, 95, sk), isHor() ? 44 : 999);
     for (const k of ['scan', 'react', 'settle', 'semiT', 'strafeT', 'dodgeT', 'acroT', 'crouchT', 'coverT', 'coverCd', 'swapCd', 'huntT', 'repathT', 'freeT', 'slideT', 'meleeT', 'roleT', 'knifeT', 'wrT']) this[k] -= dt;
     this.lastSeenT += dt; _eye.set(mp.x, mp.y + (m.crouch ? 1.05 : 1.55), mp.z);
     // ---- percepción ----
@@ -4690,7 +4708,7 @@ class BotAI {
       this.scan = rand(0.08, 0.13); let best = null, bs = 1e9, bv = false;
       for (const o of ents) { // solo cuenta lo que realmente ve: dentro de su campo de visión, sin paredes de por medio
         if (!isEnemy(e, o) || !o.alive) continue; const d = _eye.distanceTo(_tp.set(o.m.pos.x, o.m.pos.y + 1.1, o.m.pos.z)); if (d > SEE + 25) continue;
-        const fa = Math.abs(wrapA(Math.atan2(o.m.pos.x - mp.x, o.m.pos.z - mp.z) - m.yaw)); const fo = forced && o === this.force && tAll > this.holdT; if (!fo && fa > (o === this.target ? 1.5 : 1.15) && d > 2.5) continue;
+        const fa = Math.abs(wrapA(Math.atan2(o.m.pos.x - mp.x, o.m.pos.z - mp.z) - m.yaw)); const fo = forced && o === this.force && tAll > this.holdT; if (!fo && fa > (o === this.target ? 1.5 : 1.15) && d > (o.m.hs() > 5 ? lerp(3, 9, clamp(sk, 0, 1)) : 2.5)) continue;
         if (!fo && o !== this.target && Math.random() < clamp((d - 25) / 60, 0, 0.6) + (o.m.crouch ? 0.25 : 0)) continue; // de lejos o agachado cuesta más notarte
         let v = false; for (const yy of o.m.crouch ? [1.1, 0.75, 0.35] : [1.6, 1.1, 0.35]) { _tp.set(o.m.pos.x, o.m.pos.y + yy, o.m.pos.z); if (los(_eye, _tp)) { v = true; break; } } if (!v) continue;
         const sc = d - (o === this.target ? 7 : 0) - (100 - o.hp) * 0.12 + (TM() ? 4.5 * this.mates(o) : 0) - (fo ? 30 : 0); if (sc < bs) { bs = sc; best = o; bv = true; }
@@ -4707,21 +4725,21 @@ class BotAI {
       const tm = T.m, fast = tm.dashT > 0 || tm.wall || tm.wclimb || tm.sliding || tm.flip, air = !tm.grounded; this.err.t -= dt;
       if (this.err.t <= 0) { this.err.t = rand(0.18, 0.4); let g = ERR * (1 + tm.hs() / 18) * (air ? 1.4 : 1) * (fast ? 1.35 : 1) * (this.react > 0 ? 1.7 : 1) * (this.settle > 0 ? 1.45 : 1); if (W.id === 'sniper' && air) g *= 2; this.err.ty = rand(-g, g); this.err.tp = rand(-g, g) * 0.6; this.headAim = Math.random() < HEAD * (W.pellets > 1 ? 0.2 : 1) * (fast || air ? 0.4 : 1); }
       this.err.y += (this.err.ty - this.err.y) * Math.min(1, dt * 3); this.err.p += (this.err.tp - this.err.p) * Math.min(1, dt * 3);
-      const lag = lerp(0.2, 0.08, sk), h0 = T.histAt ? T.histAt(lag) : null, hb = tm.hit(), hx = h0 ? h0.x + (hb.hx - tm.pos.x) : hb.hx, hz = h0 ? h0.z + (hb.hz - tm.pos.z) : hb.hz, by = h0 ? h0.y - tm.pos.y : 0;
-      const ay = (this.headAim ? hb.hy : (hb.y0 + hb.y1) / 2 + 0.1) + by, dx = hx - _eye.x, dy = ay - _eye.y, dz = hz - _eye.z, dh = Math.hypot(dx, dz), wy = Math.atan2(dx, dz) + this.err.y, wp = Math.atan2(dy, dh) + this.err.p, mt = TURN * dt;
-      if (!this.climb) { m.yaw = wrapA(m.yaw + clamp(wrapA(wy - m.yaw) * Math.min(1, dt * (forced ? lerp(9, 17, sk) : 9)), -mt, mt)); m.pitch += clamp((wp - m.pitch) * Math.min(1, dt * 9), -mt, mt); }
+      const lag = Math.max(0.015, lerp(0.2, 0.07, sk) * (1 - 0.8 * clamp((30 - dT) / 24, 0, 1) * Math.min(1, sk))), h0 = T.histAt ? T.histAt(lag) : null, hb = tm.hit(), hx = h0 ? h0.x + (hb.hx - tm.pos.x) : hb.hx, hz = h0 ? h0.z + (hb.hz - tm.pos.z) : hb.hz, by = h0 ? h0.y - tm.pos.y : 0;
+      const near = clamp((30 - dT) / 24, 0, 1); const ay = (this.headAim ? hb.hy : (hb.y0 + hb.y1) / 2 + 0.1) + by, dx = hx - _eye.x, dy = ay - _eye.y, dz = hz - _eye.z, dh = Math.hypot(dx, dz), wy = Math.atan2(dx, dz) + this.err.y, wp = Math.atan2(dy, dh) + this.err.p, mt = TURN * dt;
+      if (!this.climb) { m.yaw = wrapA(m.yaw + clamp(wrapA(wy - m.yaw) * Math.min(1, dt * Math.max(forced ? lerp(9, 17, sk) : lerp(8, 13, sk), near * lerp(9, 30, sk))), -mt, mt)); m.pitch += clamp((wp - m.pitch) * Math.min(1, dt * (9 + near * 14 * sk)), -mt, mt); } const CN = Math.max(CONE, Math.atan(lerp(0.12, 0.34, sk) / Math.max(1, dT))); // de cerca el cuerpo ocupa más: no espera a la mira perfecta
       const off = Math.hypot(wrapA(wy - m.yaw), wp - m.pitch);
-      if (this.react <= 0 && !W.melee && dT < 2.7 && this.meleeT <= 0 && off < 0.5) { this.meleeT = lerp(2.4, 0.9, sk); startSlash(e); } // remata con la katana si te tiene encima
+      if (this.react <= 0 && !W.melee && dT < 2.6 && this.meleeT <= 0 && off < 0.5 && (e.reloadT > 0.35 || e.ammo <= 0 || W.id === 'sniper')) { this.meleeT = lerp(2.4, 0.9, sk); startSlash(e); } // la katana solo si no puede disparar // remata con la katana si te tiene encima
       if (W.melee) want = this.react <= 0 && dT < 2.9;
-      else if (W.id === 'sniper') { if (off < CONE * 4) this.scopeT += dt; else this.scopeT = 0; if (this.react <= 0 && this.scopeT > lerp(0.7, 0.3, sk) && m.hs() < (TM() ? 5 : 8.5) && (m.grounded || !TM()) && off < CONE && this.semiT <= 0 && !(air && Math.random() < 0.7)) { want = true; this.semiT = W.rof + lerp(0.4, 0.12, sk) * rand(0.7, 1.4); this.scopeT = lerp(0.3, 0.12, sk); } }
-      else if (this.react <= 0 && off < CONE * (W.pellets > 1 ? 1.8 : 1) && dh < SEE && !(W.pellets > 1 && dT > 17)) { want = true; if (W.semi) { if (this.semiT > 0) want = false; else this.semiT = W.rof + lerp(0.3, 0.06, sk) * rand(0.7, 1.4); } }
+      else if (W.id === 'sniper') { if (off < CN * 4) this.scopeT += dt; else this.scopeT = 0; if (this.react <= 0 && this.scopeT > Math.max(0.1, lerp(0.7, 0.26, sk) * (1 - 0.6 * near)) && m.hs() < (TM() ? lerp(5, 8, clamp(sk, 0, 1)) + near * 8 : 8.5 + near * 6) && (m.grounded || !TM() || near > 0.5) && off < CN && this.semiT <= 0 && !(air && Math.random() < 0.7)) { want = true; this.semiT = W.rof + lerp(0.4, 0.12, sk) * rand(0.7, 1.4); this.scopeT = lerp(0.3, 0.12, sk); } }
+      else if (this.react <= 0 && off < CN * (W.pellets > 1 ? 1.8 : 1) && dh < SEE && !(W.pellets > 1 && dT > 17)) { want = true; if (W.semi) { if (this.semiT > 0) want = false; else this.semiT = W.rof + lerp(0.3, 0.06, sk) * rand(0.7, 1.4); } }
     } else {
       this.scopeT = 0; m.pitch *= 1 - Math.min(1, dt * 4);
       let ty = null; if (this.lastSeen && (this.lastSeenT < 1.6 || this.lastSeenT < 5 && this.lastSeen.distanceTo(mp) < 20)) ty = Math.atan2(this.lastSeen.x - mp.x, this.lastSeen.z - mp.z); else if (m.hs() > 1) ty = Math.atan2(m.vel.x, m.vel.z); // sigue apuntando a la esquina por donde te perdió
       if (this.look > 0 && !forced) ty = this.lookY; // cuida la espalda del grupo
       if (ty !== null && !this.climb) { const k = forced ? lerp(1, 1.9, sk) : 1; m.yaw = wrapA(m.yaw + clamp(wrapA(ty - m.yaw) * Math.min(1, dt * 7 * k), -9 * dt * k, 9 * dt * k)); }
     }
-    if (want && !W.semi) { if (this.pause > 0) { this.pause -= dt; want = false; } else { this.burst += dt; if (this.burst > lerp(0.5, 1.8, sk) * (dT > 26 ? 0.35 : 1) * rand(0.7, 1.3)) { this.burst = 0; this.pause = lerp(0.45, 0.1, sk) * rand(0.7, 1.4); } } } // de lejos dispara ráfagas cortas
+    if (want && !W.semi) { if (this.pause > 0) { this.pause -= dt; want = false; } else { this.burst += dt; if (this.burst > lerp(0.5, 1.8, sk) * (dT > 26 ? 0.35 : 1) * rand(0.7, 1.3)) { this.burst = 0; this.pause = Math.max(0.04, lerp(0.45, 0.1, sk)) * rand(0.7, 1.4); if (dT < 9 && sk > 0.5) this.pause = 0; } } } // de lejos dispara ráfagas cortas
     if (!see && T && T.alive && !W.semi && W.pellets <= 1 && !W.melee && this.lastSeenT < 1.1 && this.lastSeen && GR.S.length && SK() > 0.45 && smoked(_eye, _tp.copy(this.lastSeen).setY(this.lastSeen.y + 1.1)) && losW(_eye, _tp) && Math.abs(wrapA(Math.atan2(this.lastSeen.x - mp.x, this.lastSeen.z - mp.z) - m.yaw)) < 0.12) want = true; // dispara a través del humo donde lo vio entrar
     inp.fire = want;
     // ---- movimiento ----
@@ -4733,7 +4751,7 @@ class BotAI {
     // cobertura breve: solo para recargar o si está perdiendo claramente; nunca se queda a campear
     if (this.coverT <= 0) this.cover = null;
     if (see && !this.cover && this.coverCd <= 0 && !ONELIFE() && dT > 5 && ((e.reloadT > 0.6 && T.reloadT <= 0) || (e.hp < PR.cover && T.hp > e.hp + 25)) && Math.random() < 0.5 + 0.5 * sk) { this.cover = this.findCover(T); this.coverCd = 6; this.coverT = this.cover ? 2.6 : 0; if (this.cover) this.pathTo(this.cover.x, this.cover.y, this.cover.z); }
-    const bb = MODE === 'bomb' && BOMB.freeze <= 0 ? this.bomb(dt, see) : null; e.using = !!(bb && bb.use); if (e.using) { this.path = null; this.pk = null; this.cover = null; inp.wx = inp.wz = 0; inp.run = false; inp.crouch = true; inp.fire = false; return inp; }
+    const bb = MODE === 'bomb' && BOMB.freeze <= 0 ? this.bomb(dt, see) : null; e.using = !!(bb && bb.use && !this.peligro(see)); if (e.using) { this.path = null; this.pk = null; this.cover = null; inp.wx = inp.wz = 0; inp.run = false; inp.crouch = true; inp.fire = false; return inp; }
     const fight = see && !(bb && bb.go) && !this.cover && Math.abs(T.m.pos.y - mp.y) < 3.2 && dT < Math.max(26, W.range * 1.5);
     this.swT -= dt; if (this.swT <= 0) { this.swT = 0.4; swMark(e); }
     const pk = MODE === 'bomb' && BOMB.phase === 'planted' && !isAtk(e) ? null : this.peek(dt, see, T, dT, inp, W, PR, sk);
@@ -4755,11 +4773,11 @@ class BotAI {
         }
       }
       if (this.acroT <= 0) { this.acroT = rand(0.9, 2.2) / lerp(0.6, 1.6, sk); if (m.grounded && d > 5 && m.hs() > 6 && Math.random() < 0.7) { inp.slide = true; this.slideT = rand(0.4, 0.7); } else if (m.grounded && d < 14) inp.jump = true; }
-      if (W.id === 'sniper' && !TM()) { if (this.scopeT > 0.08 && this.react <= 0 && this.semiT <= 0.12 && d > 9) { gx *= 0.45; gz *= 0.45; } if (e.sinceShot < 0.05) { this.strafe *= -1; this.strafeT = 0.6; if (m.grounded && Math.random() < 0.7) { if (Math.random() < 0.5) inp.jump = true; else inp.dash = true; } } } else if (W.id === 'sniper' && d > 16 && this.scopeT > 0.08) { gx *= 0.25; gz *= 0.25; inp.run = false; if (!threat && d > 22) inp.crouch = true; } else if (d > 24 && !W.semi && want) inp.run = false; // de lejos se frena para acertar
+      if (W.id === 'sniper' && !TM()) { if (this.scopeT > 0.08 && this.react <= 0 && this.semiT <= 0.12 && d > 9) { gx *= 0.45; gz *= 0.45; } if (e.sinceShot < 0.05) { this.strafe *= -1; this.strafeT = 0.6; if (m.grounded && Math.random() < 0.7) { if (Math.random() < 0.5) inp.jump = true; else inp.dash = true; } } } else if (W.id === 'sniper' && d > 16 && this.scopeT > 0.08) { const q = this.semiT > 0.2 ? 1 : lerp(0.3, 0.6, clamp(sk, 0, 1)); gx *= q; gz *= q; inp.run = q > 0.9; } else if (d > 24 && !W.semi && want) inp.run = false; // de lejos se frena para acertar
       if (this.crouchT > 0) inp.crouch = true;
     } else {
       let goal = null;
-      if (this.cover) { goal = this.cover; if (Math.hypot(goal.x - mp.x, goal.z - mp.z) < 1.3) { inp.crouch = true; if (e.reloadT <= 0 && this.coverT > 0.5) this.coverT = 0.5; goal = null; } }
+      if (this.cover) { goal = this.cover; if (e.lastDmgT < 0.1 && this.coverT < 2) { this.cover = null; this.fuego = tAll + 1.2; goal = null; } else if (Math.hypot(goal.x - mp.x, goal.z - mp.z) < 1.3) { inp.crouch = true; if (e.reloadT <= 0 && this.coverT > 0.5) this.coverT = 0.5; goal = null; } }
       else {
         const inf = intel(e, 7); // lo último que el equipo vio u oyó
         const far = bb && bb.goal && (bb.go || !inf || this.bj === 'plant' || this.bj === 'defuse' || this.bj === 'pick' || inf.p.distanceTo(mp) > 20);
@@ -4979,9 +4997,17 @@ BotAI.prototype.caza = function (par) {
   let H = TAC.hunt.get(e.team); if (!H || !H.f.alive || tAll > H.t) { const f = F.sort((a, b) => a.m.pos.distanceTo(mp) - b.m.pos.distanceTo(mp))[0], er = 11, n = navClosest(f.m.pos.x + rand(-er, er), Math.min(2, f.m.pos.y), f.m.pos.z + rand(-er, er), 9) || navClosest(f.m.pos.x, f.m.pos.y, f.m.pos.z, 12); if (!n) return null; TAC.hunt.set(e.team, H = { f, n, t: tAll + rand(6, 9), i: (H ? H.i : 0) + 1 }); }
   if (this.hi !== H || !this.hold || Math.hypot(this.hold.x - mp.x, this.hold.z - mp.z) < 2) { const first = this.hi !== H, a = (par || 0) * 2.1 + (first ? 0 : rand(-1.5, 1.5)), r = first && !par ? 0 : rand(5, 10); this.hi = H; this.hold = navClosest(H.n.x + Math.sin(a) * r, H.n.y, H.n.z + Math.cos(a) * r, 7) || H.n; this.holdU = 9; } this.bj = 'caza'; return { goal: this.hold };
 };
+// ¿es mala idea seguir plantando o desactivando? Si hay un rival cerca o le dispararon, primero pelea
+BotAI.prototype.peligro = function (see) {
+  const e = this.e, B = BOMB, mp = e.m.pos, D = B.phase === 'planted', falta = (D ? BR.defuse : BR.plant) - (B.who === e ? B.prog : 0), prisa = D ? B.t - falta < 1.6 : SQ.t < falta + 6; if (prisa || !ents.some(o => o.alive && isEnemy(e, o))) return false; if (falta < 0.7 && e.hp > 35) return false;
+  if (e.lastDmgT < 0.15 || see && falta > 1) this.noUse = tAll + 3; else if (!(this.noUse > tAll)) for (const r of INTEL.get(intelKey(e)) || []) if (r.foe.alive && tAll - r.t < 1 && r.p.distanceTo(mp) < 13) { this.noUse = tAll + rand(1.5, 2.5); this.lastSeen = (this.lastSeen || new V3()).copy(r.p); this.lastSeenT = 0; this.look = 0; break; }
+  return this.noUse > tAll;
+};
 BotAI.prototype.bomb = function (dt, see) { // devuelve { goal, use, go } : destino, si usa la bomba y si lo hace sin distraerse
   const e = this.e, B = BOMB, mp = e.m.pos; if (B.phase === 'over') return null; if (!ZONES.r.A.e) tacRound();
   const L = ents.filter(o => o.ai && o.alive && o.team === e.team), me = Math.max(0, L.indexOf(e)), n = vivos(e.team).length, F = ents.filter(o => o.alive && isEnemy(e, o)).length, r = ZONES.r, pasado = BR.round - SQ.t; this.holdU = (this.holdU || 0) - dt;
+  if (this.noUse > tAll && !(B.phase === 'planted' && !isAtk(e) && B.t < 11)) { this.bj = 'pelea'; return null; } // deja la bomba un momento y pelea
+  if (F === 1 && n === 1 && this.lastSeenT < 4 && !(B.phase === 'planted' && !isAtk(e) && B.t < 13) && !(isAtk(e) && B.phase === 'live' && SQ.t < 20)) { this.bj = 'duelo'; return null; } // uno contra uno: no le da la espalda
   const roam = (key, x, z, r0, r1, s, a = 4, b = 7) => { if (this.bj !== key || !this.hold || this.holdU <= 0) { this.bj = key; this.hold = this.nodeIn(x, z, r0, r1, s); this.holdU = rand(a, b); } return { goal: this.hold }; };
   const watch = (x, z) => { this.pre = tAll + 0.5; if (!see && this.hold && Math.hypot(this.hold.x - mp.x, this.hold.z - mp.z) < 2.2 && this.lastSeenT > 1.4) { this.lastSeen = (this.lastSeen || new V3()).set(x + rand(-3, 3), 1, z + rand(-3, 3)); this.lastSeenT = 0.2; } };
   const puerta = (k, s) => { const E = r[k].e.filter(q => [...s].some(c => q.s.includes(c))); return E.length ? E : r[k].e.length ? r[k].e : [r[k].g]; }; // entradas de un lado: a = atacantes, d = defensores, m = desde la otra zona
@@ -5026,8 +5052,18 @@ BotAI.prototype.equipo = function (dt, see, inp) {
   if (see) this.look = 0;
   this.hopT = (this.hopT || 0) - dt; if (this.hop && !see && m.grounded && m.hs() > 6 && !this.climb && !this.leap && SK() > 0.35) { const l = Math.hypot(inp.wx, inp.wz) || 1, x = inp.wx / l, z = inp.wz / l; if (this.open(x, z, 6)) { inp.jump = true; if (this.hopT <= 0) { this.hopT = 0.7; this.hopS = -(this.hopS || 1); } inp.slideHeld = false; } } // saltos encadenados en zigzag al entrar
   if (this.hop && !m.grounded && !see && this.hopS && this.open(inp.wx - inp.wz * this.hopS * 0.3, inp.wz + inp.wx * this.hopS * 0.3, 4)) { const x = inp.wx, z = inp.wz; inp.wx = x - z * this.hopS * 0.3; inp.wz = z + x * this.hopS * 0.3; }
+  // siempre en movimiento: bajo fuego sale de ahí, cegado retrocede, y vigilando da pasos cortos asomándose
+  const quieto = Math.hypot(inp.wx, inp.wz) < 0.3, sk = SK(), bajo = !see && (this.fuego > tAll || e.lastDmgT < 0.9), ciego = e.blindT > 0.25; if (!e.using && !this.climb && !this.leap && !m.special && !this.pk && !(MODE === 'bomb' && BOMB.freeze > 0)) {
+    const ref = this.force && this.force.alive && tAll < this.forceT + 1 ? this.force.m.pos : this.lastSeen; let fx = Math.sin(m.yaw), fz = Math.cos(m.yaw); if (ref && (ref.x - mp.x) ** 2 + (ref.z - mp.z) ** 2 > 1) { const l = Math.hypot(ref.x - mp.x, ref.z - mp.z); fx = (ref.x - mp.x) / l; fz = (ref.z - mp.z) / l; }
+    const va = (a, b, d) => { const x = -fz * a + fx * b, z = fx * a + fz * b, l = Math.hypot(x, z) || 1; return this.open(x / l, z / l, d) ? [x / l, z / l] : null; };
+    this.mvT = (this.mvT || 0) - dt;
+    if (ciego || bajo && (quieto || e.lastDmgT < 0.15)) { if (this.mvT <= 0 || !this.mvK || this.mvK === 'v') { this.mvK = 'f'; this.mvT = rand(0.25, 0.5); const s = Math.random() < 0.5 ? 1 : -1, b = ciego ? -0.5 : e.hp > 55 ? 0.35 : -0.35; this.mvD = va(s, b, 3) || va(-s, b, 3) || va(s, 0, 1.5) || va(-s, 0, 1.5) || va(0, 1, 2) || va(0, -1, 2); if (this.mvD && m.grounded && Math.random() < 0.35 + 0.5 * sk) inp[Math.random() < 0.6 ? 'dash' : 'jump'] = true; } if (this.mvD) { inp.wx = this.mvD[0]; inp.wz = this.mvD[1]; inp.run = true; inp.crouch = false; } }
+    else if (quieto && !see) { if (this.mvT <= 0 || this.mvK !== 'v') { this.mvK = 'v'; this.mvN = (this.mvN || 0) + 1; this.mvS = -(this.mvS || (Math.random() < 0.5 ? 1 : -1)); this.mvT = rand(0.35, 0.95); this.mvR = Math.random() < 0.55; this.mvC = Math.random() < 0.22; this.mvD = va(this.mvS, rand(-0.45, 0.45), 1.8) || va(-this.mvS, rand(-0.4, 0.4), 1.2) || va(0, -1, 1.2) || va(0, 1, 1.2); } if (this.mvD && this.open(this.mvD[0], this.mvD[1], 0.8)) { inp.wx = this.mvD[0]; inp.wz = this.mvD[1]; inp.run = this.mvR; inp.crouch = this.mvC; } else this.mvT = 0; }
+    else if (!quieto && !bajo) this.mvK = null;
+    if (ciego && this.lastSeen && this.lastSeenT < 2.5 && this.lastSeen.distanceTo(mp) < 16 && !WEAPONS[e.weapon].melee && sk > 0.6) inp.fire = true; // cegado dispara hacia donde estaba
+  }
   // vigilante: si lleva demasiado en el mismo sitio sin ver a nadie, cambia de plan
-  this.qp = this.qp || new V3(1e9, 0, 0); if (see || e.using || this.qp.distanceTo(mp) > 3) { this.qp.copy(mp); this.qt = tAll; this.qn = see || e.using ? 0 : this.qn || 0; } const F = ents.filter(o => o.alive && isEnemy(e, o)).length, n = vivos(e.team).length, lim = n === 1 || F === 1 || MODE === 'squad' ? 4 : MODE === 'bomb' ? 13 : 6;
+  this.qp = this.qp || new V3(1e9, 0, 0); if (see || e.using || this.qp.distanceTo(mp) > 5) { this.qp.copy(mp); this.qt = tAll; this.qn = see || e.using ? 0 : this.qn || 0; } const F = ents.filter(o => o.alive && isEnemy(e, o)).length, n = vivos(e.team).length, lim = n === 1 || F === 1 || MODE === 'squad' ? 4 : MODE === 'bomb' ? 8 : 5;
   if (tAll - this.qt > lim && !(MODE === 'bomb' && BOMB.freeze > 0)) { this.qt = tAll; this.qn = (this.qn || 0) + 1; this.hold = this.goal = this.post = this.path = this.cover = this.pk = null; this.holdU = this.huntT = this.roleT = this.repathT = this.nextPath = 0; this.hi = null; if (this.qn >= 2) { for (let k = 0; k < 12; k++) { const a = Math.random() * 6.283, x = Math.sin(a), z = Math.cos(a); if (this.open(x, z, 2)) { this.fx = x; this.fz = z; this.freeT = 0.9; break; } } if (m.grounded) inp.jump = true; } if (this.qn >= 4 && e.vis === false) { const q = navNear(mp.x, mp.z, 14).filter(o => o.links.length && (!NP.main || NP.main[o.i]) && o.y < mp.y + 1); if (q.length) { const o = rpick(q); mp.set(o.x, o.y + 0.02, o.z); } this.qn = 0; } }
   return inp;
 };
@@ -5753,7 +5789,7 @@ function syncChar(e, dt) {
   let wallLean = 0; if (m.wall) wallLean = -(m.wall.n.x * lX + m.wall.n.z * lZ) * 0.4;
   const land = m.landImpact; m.landImpact = 0;
   // personajes simplificados: solo tu personaje lleva física de pelo/ropa; los demás pierden detalles de la cara y el contorno según la distancia
-  if ('springOn' in ch) { { const on = e === player || (d2 < 13 * 13 && nearRank(e) < 2); if (on && !ch.springOn) ch.resetPhysics(); ch.springOn = on; } ch.setDetail && ch.setDetail(e === player ? 0 : d2 < 14 * 14 ? 1 : 3); if (ch.setFar) ch.setFar(e !== player && !PHOTO.on && state !== 'menu' && ((e.isBot && S.botBlocks === true) || nearRank(e) >= FULLN[dynLv] || (ch.far ? d2 > (FULLD[dynLv] - 3) ** 2 : d2 > FULLD[dynLv] ** 2))); }
+  if ('springOn' in ch) { { const on = e === player; if (on !== ch.springOn) ch.resetPhysics(); ch.springOn = on; } ch.setDetail && ch.setDetail(e === player ? 0 : d2 < 14 * 14 ? 1 : 3); if (ch.setFar) ch.setFar(e !== player && !PHOTO.on && state !== 'menu' && ((e.isBot && S.botBlocks === true) || nearRank(e) >= FULLN[dynLv] || (ch.far ? d2 > (FULLD[dynLv] - 3) ** 2 : d2 > FULLD[dynLv] ** 2))); }
   const pitch = m.pitch + (e === player ? kick : 0);
   if (!e.aimV) e.aimV = new V3();
   aimDir(m.yaw, pitch, e.aimV);
